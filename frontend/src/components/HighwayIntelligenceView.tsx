@@ -186,7 +186,7 @@ export function HighwayIntelligenceView({
       setRisks([]);
       setPriorityList([]);
       setHazards([]);
-      setError('Backend API is offline. Start FastAPI on port 8001 to load Highway Intelligence.');
+      setError('Backend API is offline or waking up. Check VITE_API_BASE_URL or ensure the FastAPI backend is running to load Highway Intelligence.');
       return;
     }
     setLoading(true);
@@ -467,7 +467,7 @@ export function HighwayIntelligenceView({
     setSelectionMessage(null);
     setError(null);
     if (!backendOnline) {
-      setSearchError('Backend API is offline. Start FastAPI on port 8001 to search locations.');
+      setSearchError('Backend API is offline or waking up. Check VITE_API_BASE_URL or ensure the FastAPI backend is running to search locations.');
       return;
     }
     if (q.length < 2) {
@@ -705,7 +705,7 @@ export function HighwayIntelligenceView({
         <div className="banner banner-critical" role="alert">
           <AlertTriangle size={18} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
           <div>
-            <strong>Backend API Offline:</strong> Start FastAPI on port <span className="mono">8001</span> to connect MARGA AI Highway Intelligence endpoints.
+            <strong>Backend API Offline:</strong> Ensure the FastAPI backend is running and reachable (if deployed, it may take 30–60 s to wake from sleep) to connect MARGA AI Highway Intelligence endpoints.
           </div>
         </div>
       )}

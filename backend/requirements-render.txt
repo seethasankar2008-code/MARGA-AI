@@ -1,0 +1,10 @@
+# Slim runtime dependencies for Render deployment (YOLOX-S ONNX via OpenCV DNN).
+# Omits ultralytics/torch and pytest so builds fit comfortably on Render Free (512 MB RAM).
+# Keep backend/requirements.txt for local development, tests, and optional Ultralytics YOLO.
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+python-multipart>=0.0.12
+pydantic>=2.9.0
+numpy>=1.26.0
+opencv-python-headless>=4.10.0
+websockets>=13.0

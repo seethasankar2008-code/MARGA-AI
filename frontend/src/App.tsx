@@ -158,7 +158,7 @@ export default function App() {
     let mounted = true;
     const probe = async () => {
       try {
-        const health = await checkBackendHealth(2200);
+        const health = await checkBackendHealth(12000);
         if (!mounted) return;
         setBackendHealth(health);
       } catch (err) {

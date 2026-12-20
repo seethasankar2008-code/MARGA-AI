@@ -1,0 +1,48 @@
+# Render Blueprint for MARGA AI FastAPI Backend (Initial deployment: Render Free)
+# NOTE: On Render Free, local filesystem storage (SQLite sightline.db and osm_cache)
+# is ephemeral and resets on sleep/restart/redeploy. Free instances also spin down
+# after inactivity (~30-60s cold start). Upgrade to Starter + Persistent Disk (/data)
+# for durable storage and always-on availability.
+
+services:
+  - type: web
+    name: marga-ai-backend
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: >-
+      pip install --upgrade pip &&
+      pip install -r requirements-render.txt &&
+      mkdir -p models &&
+      curl -fsSL --retry 3 -o models/object_detection_yolox_2022nov.onnx https://github.com/opencv/opencv_zoo/raw/main/models/object_detection_yolox/object_detection_yolox_2022nov.onnx &&
+      echo "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063  models/object_detection_yolox_2022nov.onnx" | sha256sum -c -
+    # Single worker keeps in-memory IoU tracker, alert cooldowns, highway state & SQLite coherent.
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --ws auto
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.10"
+      - key: SIGHTLINE_DETECTOR_BACKEND
+        value: yolox_onnx
+      - key: SIGHTLINE_YOLOX_ONNX_PATH
+        value: ./models/object_detection_yolox_2022nov.onnx
+      - key: SIGHTLINE_CONF_THRESHOLD
+        value: "0.35"
+      - key: SIGHTLINE_DB_PATH
+        value: ./data/sightline.db
+      - key: SIGHTLINE_OSM_CACHE_DIR
+        value: ./data/osm_cache
+      - key: SIGHTLINE_MAX_GPS_ACCURACY_M
+        value: "250.0"
+      - key: SIGHTLINE_MAX_GPS_AGE_MS
+        value: "60000"
+      # Set in Render dashboard to your exact Netlify origin (no trailing slash), e.g.:
+      #   https://your-site-name.netlify.app
+      # Multiple origins can be comma-separated.
+      - key: SIGHTLINE_CORS_ORIGINS
+        sync: false
+      # Optional secret to enforce X-Authority-Key RBAC on authority write/report routes.
+      # Leave unset only if open demo mode is desired.
+      - key: MARGA_AUTHORITY_API_KEY
+        sync: false

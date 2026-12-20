@@ -56,7 +56,7 @@ async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export async function checkBackendHealth(timeoutMs = 2200): Promise<BackendHealth> {
+export async function checkBackendHealth(timeoutMs = 12000): Promise<BackendHealth> {
   const controller = new AbortController();
   const id = window.setTimeout(() => controller.abort(), timeoutMs);
   try {

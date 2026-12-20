@@ -519,7 +519,7 @@ export function LiveMonitorView({
       inFlightRef.current = false;
       if (evt.code !== 1000) {
         setWsError(
-          `Detection WebSocket disconnected (code ${evt.code}). Retrying connection to ${wsUrl}… Ensure FastAPI is running on port 8001.`,
+          `Detection WebSocket disconnected (code ${evt.code}). Retrying connection to ${wsUrl}… Ensure the FastAPI backend is running and reachable (cloud free-tier instances may take 30–60 s to wake).`,
         );
         reconnectTimerRef.current = window.setTimeout(() => {
           if (!disposed) setWsReconnectTick((t) => t + 1);

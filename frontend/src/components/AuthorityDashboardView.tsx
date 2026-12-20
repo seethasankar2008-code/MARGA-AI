@@ -142,7 +142,7 @@ export function AuthorityDashboardView({ backendOnline, gps }: AuthorityDashboar
       setActiveAlerts([]);
       setNgEvents([]);
       setSpeedEvents([]);
-      setError('Backend API is offline. Start FastAPI on port 8001 to access the Authority Dashboard.');
+      setError('Backend API is offline or waking up. Check VITE_API_BASE_URL or ensure the FastAPI backend is running to access the Authority Dashboard.');
       return;
     }
     setLoading(true);
