@@ -25,6 +25,7 @@ import type {
 } from '../types';
 import { analyzeFrameEdge, loadEdgeModel } from '../lib/edgeDetector';
 import { analyzeImageFile, calculateRiskApi, getBackendWsUrl } from '../lib/api';
+import { calculateRiskClient } from '../lib/physics';
 import { playAlertBeep, speakWarning, stopSpeech } from '../lib/audio';
 import { RiskBadge } from './RiskBadge';
 
@@ -109,6 +110,7 @@ export function LiveMonitorView({
   const [wsConnected, setWsConnected] = useState(false);
   const [wsError, setWsError] = useState<string | null>(null);
   const [wsReconnectTick, setWsReconnectTick] = useState(0);
+  const [nightguardDismissedUntil, setNightguardDismissedUntil] = useState(0);
 
   // Refs for latest state inside inference loop
   const stateRef = useRef({
@@ -248,7 +250,9 @@ export function LiveMonitorView({
       ctx.strokeRect(x, y, bw, bh);
 
       const distLabel = det.estimated_distance_m != null ? ` ~${det.estimated_distance_m.toFixed(0)}m` : '';
-      const text = `${det.label} ${(det.confidence * 100).toFixed(0)}%${distLabel}`;
+      const trackTag = det.track_id != null ? `#${det.track_id} ` : '';
+      const ttcTag = det.ttc_s != null ? ` TTC ${det.ttc_s.toFixed(1)}s` : '';
+      const text = `${trackTag}${det.label} ${(det.confidence * 100).toFixed(0)}%${distLabel}${ttcTag}`;
       const metrics = ctx.measureText(text);
       const padX = 6 * dpr;
       const labelH = 19 * dpr;
@@ -260,6 +264,26 @@ export function LiveMonitorView({
       ctx.fillText(text, x + padX, labelY + 13.5 * dpr);
     }
     ctx.restore();
+
+    // 5. NIGHTGUARD oncoming glare candidate regions (only active in night/low-light context)
+    if (analysis.nightguard?.active && analysis.nightguard.regions.length > 0) {
+      ctx.save();
+      ctx.setLineDash([4 * dpr, 3 * dpr]);
+      ctx.lineWidth = 2 * dpr;
+      ctx.font = `600 ${Math.round(10 * dpr)}px Inter, sans-serif`;
+      for (const reg of analysis.nightguard.regions) {
+        const gx = mapX(reg.bbox.x1);
+        const gy = mapY(reg.bbox.y1);
+        const gw = Math.max(8 * dpr, (reg.bbox.x2 - reg.bbox.x1) * drawW);
+        const gh = Math.max(8 * dpr, (reg.bbox.y2 - reg.bbox.y1) * drawH);
+        const col = reg.glare_score >= 65 ? '#f97316' : '#facc15';
+        ctx.strokeStyle = col;
+        ctx.strokeRect(gx, gy, gw, gh);
+        ctx.fillStyle = col;
+        ctx.fillText(`GLARE ${reg.glare_score.toFixed(0)}`, gx, Math.max(offsetY + 11 * dpr, gy - 4 * dpr));
+      }
+      ctx.restore();
+    }
   }, []);
 
   useEffect(() => {
@@ -269,7 +293,7 @@ export function LiveMonitorView({
   // Keep static uploaded test image / paused frame risk synced with backend /api/risk/calculate
   // whenever the user changes manual test speed or GPS speed updates.
   const activeRiskSpeed = gps.speed_kmh ?? riskConfig.manual_test_speed_kmh;
-  const activeRiskSource =
+  const activeRiskSource: 'gps' | 'gps_derived' | 'manual_test' | 'unavailable' =
     gps.speed_kmh !== null
       ? gps.speed_source
       : riskConfig.manual_test_speed_kmh !== null
@@ -277,17 +301,33 @@ export function LiveMonitorView({
         : 'unavailable';
 
   useEffect(() => {
-    if (!latestAnalysis || !testImageUrl || inferenceMode !== 'backend_yolo') return;
-    if (latestAnalysis.risk.vehicle_speed_kmh === (activeRiskSpeed ?? null) && latestAnalysis.risk.speed_source === activeRiskSource) {
-      return;
-    }
-    let cancelled = false;
+    // Recalculate risk reactively whenever speed or risk assumptions change on any
+    // static/paused frame (uploaded test image, paused video, or stopped live frame).
+    if (!latestAnalysis) return;
+    const isStreaming = sourceMode === 'live' ? cameraActive : videoPlaying;
+    if (isStreaming && !testImageUrl) return;
+
+    const r = latestAnalysis.risk;
+    const a = r.assumptions;
+    const speedSame =
+      (r.vehicle_speed_kmh ?? null) === (activeRiskSpeed ?? null) &&
+      r.speed_source === activeRiskSource;
+    const assumptionsSame =
+      a.surface_condition === riskConfig.surface_condition &&
+      a.reaction_time_s === riskConfig.reaction_time_s &&
+      a.brake_efficiency === riskConfig.brake_efficiency &&
+      a.safety_factor === riskConfig.safety_factor &&
+      a.lateral_accel_limit_mps2 === riskConfig.lateral_accel_limit_mps2;
+    if (speedSame && assumptionsSame) return;
+
     const corrObs = latestAnalysis.detections.filter((d) => d.in_road_corridor && d.estimated_distance_m !== null);
     const nearest =
       corrObs.length > 0
-        ? corrObs.reduce((a, b) => ((a.estimated_distance_m ?? 9999) <= (b.estimated_distance_m ?? 9999) ? a : b))
+        ? corrObs.reduce((acc, cur) =>
+            (acc.estimated_distance_m ?? 9999) <= (cur.estimated_distance_m ?? 9999) ? acc : cur,
+          )
         : null;
-    void calculateRiskApi({
+    const payload = {
       vehicle_speed_kmh: activeRiskSpeed,
       speed_source: activeRiskSource,
       available_sight_distance_m: latestAnalysis.sight_distance.estimated_distance_m,
@@ -304,7 +344,16 @@ export function LiveMonitorView({
       lateral_accel_limit_mps2: riskConfig.lateral_accel_limit_mps2,
       safety_factor: riskConfig.safety_factor,
       visibility_status: latestAnalysis.road_geometry.visibility_status,
-    })
+    };
+
+    if (inferenceMode === 'browser_edge' || !backendHealth) {
+      const updatedRisk = calculateRiskClient(payload);
+      onAnalysisUpdate({ ...latestAnalysis, risk: updatedRisk });
+      return;
+    }
+
+    let cancelled = false;
+    void calculateRiskApi(payload)
       .then((updatedRisk) => {
         if (!cancelled) {
           onAnalysisUpdate({ ...latestAnalysis, risk: updatedRisk });
@@ -316,7 +365,19 @@ export function LiveMonitorView({
     return () => {
       cancelled = true;
     };
-  }, [activeRiskSpeed, activeRiskSource, testImageUrl, inferenceMode, latestAnalysis, riskConfig, onAnalysisUpdate]);
+  }, [
+    activeRiskSpeed,
+    activeRiskSource,
+    sourceMode,
+    cameraActive,
+    videoPlaying,
+    testImageUrl,
+    inferenceMode,
+    backendHealth,
+    latestAnalysis,
+    riskConfig,
+    onAnalysisUpdate,
+  ]);
 
   const handleAnalysisResult = useCallback(
     (res: AnalysisResponse) => {
@@ -583,6 +644,8 @@ export function LiveMonitorView({
               lateral_accel_limit_mps2: st.riskConfig.lateral_accel_limit_mps2,
               safety_factor: st.riskConfig.safety_factor,
               conf_threshold: st.riskConfig.conf_threshold,
+              gps_lat: st.gps.location_valid ? st.gps.latitude : null,
+              gps_lon: st.gps.location_valid ? st.gps.longitude : null,
             }),
           );
         } catch (err) {
@@ -679,6 +742,8 @@ export function LiveMonitorView({
         lateral_accel_limit_mps2: st.riskConfig.lateral_accel_limit_mps2,
         safety_factor: st.riskConfig.safety_factor,
         conf_threshold: st.riskConfig.conf_threshold,
+        gps_lat: st.gps.location_valid ? st.gps.latitude : null,
+        gps_lon: st.gps.location_valid ? st.gps.longitude : null,
       })
         .then((res) => {
           handleAnalysisResult(res);
@@ -766,6 +831,45 @@ export function LiveMonitorView({
         </div>
       )}
 
+      {/* NIGHTGUARD oncoming glare driver alert (shown only during active moderate/severe night glare) */}
+      {latestAnalysis?.nightguard?.active &&
+        (latestAnalysis.nightguard.severity === 'moderate' || latestAnalysis.nightguard.severity === 'severe') &&
+        Date.now() >= nightguardDismissedUntil && (
+          <div
+            className={`banner ${latestAnalysis.nightguard.severity === 'severe' ? 'banner-warning' : 'banner-caution'}`}
+            role="alert"
+            style={{ justifyContent: 'space-between', alignItems: 'center' }}
+          >
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.6rem' }}>
+              <AlertTriangle size={18} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+              <div>
+                <strong>
+                  NIGHTGUARD — {latestAnalysis.nightguard.severity.toUpperCase()} Headlight Glare ({latestAnalysis.nightguard.glare_score.toFixed(0)}/100)
+                </strong>
+                {latestAnalysis.nightguard.headlight_pairs_detected > 0
+                  ? ` · ${latestAnalysis.nightguard.headlight_pairs_detected} paired headlight(s)`
+                  : ''}
+                <div style={{ fontSize: '0.8rem', marginTop: '0.15rem' }}>
+                  {latestAnalysis.nightguard.driver_recommendation}
+                </div>
+                <div style={{ fontSize: '0.72rem', opacity: 0.85, marginTop: '0.1rem' }}>
+                  Informs ego driver only — cannot control oncoming vehicles&apos; headlights.
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                stopSpeech();
+                setNightguardDismissedUntil(Date.now() + 20000);
+              }}
+            >
+              Acknowledge
+            </button>
+          </div>
+        )}
+
       <div className="monitor-grid">
         {/* Left: Live Camera / Video Stage */}
         <section className="card" style={{ padding: '0.85rem' }}>
@@ -805,7 +909,7 @@ export function LiveMonitorView({
                 <h3>Camera preview inactive</h3>
                 <p>
                   Click <strong>Start Camera</strong> to request real browser camera permission via{' '}
-                  <code className="mono">getUserMedia()</code>. SIGHTLINE never substitutes sample footage as live video.
+                  <code className="mono">getUserMedia()</code>. MARGA AI never substitutes sample footage as live video.
                 </p>
                 {cameraError && (
                   <div className="banner banner-critical" role="alert" style={{ textAlign: 'start', maxWidth: '48ch', margin: '0.35rem auto 0' }}>
@@ -1115,8 +1219,8 @@ export function LiveMonitorView({
                 </div>
                 <div className="metric-sub mono">
                   {latestAnalysis?.risk.reaction_distance_m != null && latestAnalysis?.risk.braking_distance_m != null
-                    ? `React ${latestAnalysis.risk.reaction_distance_m.toFixed(1)} + Brake ${latestAnalysis.risk.braking_distance_m.toFixed(1)} m`
-                    : 'Needs speed & sight dist.'}
+                    ? `Est. · React ${latestAnalysis.risk.reaction_distance_m.toFixed(1)} + Brake ${latestAnalysis.risk.braking_distance_m.toFixed(1)} m`
+                    : 'Needs valid speed'}
                 </div>
               </div>
               <div style={{ padding: '0.55rem 0.65rem', background: 'var(--bg-lavender)', borderRadius: 'var(--radius-sm)' }}>
@@ -1185,6 +1289,53 @@ export function LiveMonitorView({
               <p style={{ margin: '0.6rem 0 0', fontSize: '0.79rem', color: 'var(--ink-secondary)' }}>
                 {latestAnalysis.risk.reasons[0]}
               </p>
+            )}
+
+            {(latestAnalysis?.curve_intelligence || latestAnalysis?.traffic_intelligence || latestAnalysis?.driver_response_summary) && (
+              <div
+                style={{
+                  marginTop: '0.65rem',
+                  paddingTop: '0.6rem',
+                  borderTop: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.35rem',
+                  fontSize: '0.77rem',
+                }}
+              >
+                {latestAnalysis.driver_response_summary && (
+                  <div style={{ fontWeight: 600, color: 'var(--ink-primary)' }}>
+                    Driver action: {latestAnalysis.driver_response_summary}
+                  </div>
+                )}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                  {latestAnalysis.curve_intelligence && (
+                    <span className={`badge ${latestAnalysis.curve_intelligence.blind_curve_suspected || latestAnalysis.curve_intelligence.severity === 'sharp' || latestAnalysis.curve_intelligence.severity === 'hairpin' ? 'badge-risk-HIGH' : 'badge-lavender'}`}>
+                      Curve: {latestAnalysis.curve_intelligence.severity}
+                      {latestAnalysis.curve_intelligence.source !== 'unavailable'
+                        ? ` (${latestAnalysis.curve_intelligence.source.replace('_', ' ')})`
+                        : ''}
+                    </span>
+                  )}
+                  {latestAnalysis.curve_intelligence?.blind_curve_suspected && (
+                    <span className="badge badge-risk-HIGH">Blind Curve Risk</span>
+                  )}
+                  {latestAnalysis.traffic_intelligence?.wrong_way_detected && (
+                    <span className="badge badge-risk-CRITICAL">Wrong-Way Vehicle</span>
+                  )}
+                  {latestAnalysis.traffic_intelligence?.dangerous_overtaking_detected && (
+                    <span className="badge badge-risk-HIGH">Overtaking Conflict</span>
+                  )}
+                  {latestAnalysis.traffic_intelligence && !latestAnalysis.traffic_intelligence.analysis_reliable && (
+                    <span className="badge">Lane/Oncoming: uncertain</span>
+                  )}
+                  {latestAnalysis.nightguard?.night_context && (
+                    <span className={`badge ${latestAnalysis.nightguard.severity === 'severe' ? 'badge-risk-CRITICAL' : latestAnalysis.nightguard.severity === 'moderate' ? 'badge-risk-HIGH' : 'badge-lavender'}`}>
+                      NIGHTGUARD: {latestAnalysis.nightguard.severity} ({latestAnalysis.nightguard.glare_score.toFixed(0)}/100)
+                    </span>
+                  )}
+                </div>
+              </div>
             )}
           </section>
 

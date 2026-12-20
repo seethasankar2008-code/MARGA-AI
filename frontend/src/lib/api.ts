@@ -1,9 +1,18 @@
 import type {
+  ActionStatus,
+  AuthorityActionRecord,
+  AuthorityOverviewResponse,
   BackendHealth,
   HazardRecord,
   InfrastructureRecommendation,
   MetricsResponse,
+  NightGuardEventRecord,
+  NightGuardSummary,
+  NightGuardVerification,
+  PreventiveActionType,
+  PriorityTier,
   RiskAssessment,
+  SpeedRiskEventRecord,
 } from '../types';
 
 export interface ApiHazardCreate {
@@ -171,4 +180,96 @@ export async function fetchInfrastructureRecommendations(): Promise<Infrastructu
 
 export async function fetchRuntimeMetrics(): Promise<MetricsResponse> {
   return fetchJson<MetricsResponse>('/api/metrics');
+}
+
+export async function listAuthorityActions(status?: ActionStatus): Promise<AuthorityActionRecord[]> {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+  return fetchJson<AuthorityActionRecord[]>(`/api/authority/actions${qs}`);
+}
+
+export async function createAuthorityAction(payload: {
+  title: string;
+  action_type: PreventiveActionType;
+  priority: PriorityTier;
+  priority_reason: string;
+  evidence_summary: string;
+  segment_id?: string | null;
+  linked_hazard_ids?: number[];
+  latitude?: number | null;
+  longitude?: number | null;
+}): Promise<AuthorityActionRecord> {
+  return fetchJson<AuthorityActionRecord>('/api/authority/actions', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateAuthorityAction(
+  id: number,
+  payload: {
+    status?: ActionStatus;
+    priority?: PriorityTier;
+    priority_reason?: string;
+    officer_name?: string;
+    officer_note?: string;
+    driver_alert_published?: boolean;
+    driver_alert_message?: string;
+  },
+): Promise<AuthorityActionRecord> {
+  return fetchJson<AuthorityActionRecord>(`/api/authority/actions/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteAuthorityAction(id: number): Promise<void> {
+  await fetchJson(`/api/authority/actions/${id}`, { method: 'DELETE' });
+}
+
+export async function listActiveDriverAlerts(): Promise<AuthorityActionRecord[]> {
+  return fetchJson<AuthorityActionRecord[]>('/api/authority/alerts/active');
+}
+
+export async function listNightGuardEvents(params?: {
+  severity?: string;
+  include_snapshot?: boolean;
+  limit?: number;
+}): Promise<NightGuardEventRecord[]> {
+  const q = new URLSearchParams();
+  if (params?.severity) q.set('severity', params.severity);
+  if (params?.include_snapshot !== undefined) q.set('include_snapshot', String(params.include_snapshot));
+  if (params?.limit) q.set('limit', String(params.limit));
+  const qs = q.toString();
+  return fetchJson<NightGuardEventRecord[]>(`/api/nightguard/events${qs ? `?${qs}` : ''}`);
+}
+
+export async function fetchNightGuardSummary(): Promise<NightGuardSummary> {
+  return fetchJson<NightGuardSummary>('/api/nightguard/summary');
+}
+
+export async function confirmNightGuardEvent(
+  eventId: number,
+  verification_status: NightGuardVerification,
+  reviewer_note?: string,
+): Promise<NightGuardEventRecord> {
+  return fetchJson<NightGuardEventRecord>(`/api/nightguard/events/${eventId}/confirm`, {
+    method: 'PATCH',
+    body: JSON.stringify({ verification_status, reviewer_note }),
+  });
+}
+
+export async function deleteNightGuardEvent(eventId: number): Promise<void> {
+  await fetchJson(`/api/nightguard/events/${eventId}`, { method: 'DELETE' });
+}
+
+export async function fetchAuthorityOverview(): Promise<AuthorityOverviewResponse> {
+  return fetchJson<AuthorityOverviewResponse>('/api/authority/overview');
+}
+
+export async function fetchAuthorityReport(): Promise<Record<string, unknown>> {
+  return fetchJson<Record<string, unknown>>('/api/authority/report');
+}
+
+export async function listSpeedRiskEvents(limit = 50): Promise<SpeedRiskEventRecord[]> {
+  return fetchJson<SpeedRiskEventRecord[]>(`/api/authority/speed-events?limit=${limit}`);
 }

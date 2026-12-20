@@ -7,7 +7,7 @@ import {
   Gauge,
   Map,
   Moon,
-  Shield,
+  Route,
   Sun,
 } from 'lucide-react';
 import type {
@@ -27,22 +27,34 @@ import { SpeedRiskView } from './components/SpeedRiskView';
 import { HazardMapView } from './components/HazardMapView';
 import { AuthorityDashboardView } from './components/AuthorityDashboardView';
 import { PerformanceView } from './components/PerformanceView';
+import { HighwayIntelligenceView } from './components/HighwayIntelligenceView';
 import { LogHazardDialog } from './components/LogHazardDialog';
+import { MargaLogo } from './components/MargaLogo';
+import { PolicyAlignmentSection } from './components/PolicyAlignmentSection';
 import { RiskBadge } from './components/RiskBadge';
 
-type TabId = 'live' | 'intelligence' | 'risk' | 'map' | 'authority' | 'performance';
+type TabId = 'live' | 'intelligence' | 'risk' | 'map' | 'authority' | 'highway' | 'performance';
 
 const NAV_ITEMS: Array<{ id: TabId; label: string; icon: typeof Camera }> = [
   { id: 'live', label: 'Live Monitoring', icon: Camera },
   { id: 'intelligence', label: 'Road Intelligence', icon: Eye },
   { id: 'risk', label: 'Speed-Risk Analysis', icon: Gauge },
   { id: 'map', label: 'Hazard Map', icon: Map },
-  { id: 'authority', label: 'Road Authority', icon: Building2 },
+  { id: 'authority', label: 'Authority Dashboard', icon: Building2 },
+  { id: 'highway', label: 'Highway Intelligence', icon: Route },
   { id: 'performance', label: 'Performance & Testing', icon: Activity },
 ];
 
+const VALID_TABS = new Set<TabId>(['live', 'intelligence', 'risk', 'map', 'authority', 'highway', 'performance']);
+
+function readInitialTab(): TabId {
+  if (typeof window === 'undefined') return 'live';
+  const hash = window.location.hash.replace('#', '') as TabId;
+  return VALID_TABS.has(hash) ? hash : 'live';
+}
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState<TabId>('live');
+  const [activeTab, setActiveTab] = useState<TabId>(readInitialTab);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [sourceMode, setSourceMode] = useState<SourceMode>('live');
   const [inferenceMode, setInferenceMode] = useState<InferenceMode>('backend_yolo');
@@ -76,6 +88,23 @@ export default function App() {
   const { gps, startGps, stopGps } = useGeolocation();
   const captureFnRef = useRef<() => string | null>(() => null);
 
+  // Sync URL hash for direct navigation (e.g. /#authority) and browser back/forward
+  useEffect(() => {
+    const onHashChange = () => {
+      const next = window.location.hash.replace('#', '') as TabId;
+      if (VALID_TABS.has(next)) setActiveTab(next);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const navigateTab = useCallback((id: TabId) => {
+    setActiveTab(id);
+    if (typeof window !== 'undefined' && window.location.hash !== `#${id}`) {
+      window.history.replaceState(null, '', `#${id}`);
+    }
+  }, []);
+
   // Sync theme attribute on document root
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -95,7 +124,7 @@ export default function App() {
         setBackendHealth(health);
       } catch (err) {
         if (!mounted) return;
-        console.warn('SIGHTLINE backend health check failed (/api/health):', err);
+        console.warn('MARGA AI backend health check failed (/api/health):', err);
         setBackendHealth(null);
       }
     };
@@ -149,12 +178,12 @@ export default function App() {
         </a>
         <div className="topbar-inner">
           <div className="brand">
-            <div className="brand-mark" aria-hidden="true">
-              <Shield size={20} strokeWidth={2.2} />
-            </div>
+            <MargaLogo size={38} />
             <div>
-              <h1 className="brand-title">SIGHTLINE</h1>
-              <p className="brand-subtitle">Predictive Road Safety &amp; Dynamic Speed-Risk Intelligence</p>
+              <h1 className="brand-title">MARGA AI</h1>
+              <p className="brand-subtitle">
+                AI-Powered Highway Safety Intelligence · Predict Risks. Protect Lives. Make Roads Safer.
+              </p>
             </div>
           </div>
 
@@ -186,7 +215,7 @@ export default function App() {
                     type="button"
                     className="nav-btn"
                     aria-current={isCurrent ? 'page' : undefined}
-                    onClick={() => setActiveTab(item.id)}
+                    onClick={() => navigateTab(item.id)}
                   >
                     <Icon size={15} aria-hidden="true" />
                     <span>{item.label}</span>
@@ -206,33 +235,36 @@ export default function App() {
         )}
 
         {activeTab === 'live' && (
-          <LiveMonitorView
-            sourceMode={sourceMode}
-            onChangeSourceMode={setSourceMode}
-            inferenceMode={inferenceMode}
-            onChangeInferenceMode={setInferenceMode}
-            backendHealth={backendHealth}
-            calibration={calibration}
-            riskConfig={riskConfig}
-            onChangeConfThreshold={(conf) =>
-              setRiskConfig((prev) => ({ ...prev, conf_threshold: conf }))
-            }
-            onChangeManualTestSpeed={(spd) =>
-              setRiskConfig((prev) => ({ ...prev, manual_test_speed_kmh: spd }))
-            }
-            gps={gps}
-            onStartGps={startGps}
-            onStopGps={stopGps}
-            muted={muted}
-            onToggleMute={() => setMuted((m) => !m)}
-            latestAnalysis={latestAnalysis}
-            onAnalysisUpdate={setLatestAnalysis}
-            warningHistory={warningHistory}
-            onPushWarnings={handlePushWarnings}
-            onOpenLogHazard={() => setLogDialogOpen(true)}
-            registerCaptureFn={registerCaptureFn}
-            nearbyHazardsCount={nearbyCount}
-          />
+          <>
+            <LiveMonitorView
+              sourceMode={sourceMode}
+              onChangeSourceMode={setSourceMode}
+              inferenceMode={inferenceMode}
+              onChangeInferenceMode={setInferenceMode}
+              backendHealth={backendHealth}
+              calibration={calibration}
+              riskConfig={riskConfig}
+              onChangeConfThreshold={(conf) =>
+                setRiskConfig((prev) => ({ ...prev, conf_threshold: conf }))
+              }
+              onChangeManualTestSpeed={(spd) =>
+                setRiskConfig((prev) => ({ ...prev, manual_test_speed_kmh: spd }))
+              }
+              gps={gps}
+              onStartGps={startGps}
+              onStopGps={stopGps}
+              muted={muted}
+              onToggleMute={() => setMuted((m) => !m)}
+              latestAnalysis={latestAnalysis}
+              onAnalysisUpdate={setLatestAnalysis}
+              warningHistory={warningHistory}
+              onPushWarnings={handlePushWarnings}
+              onOpenLogHazard={() => setLogDialogOpen(true)}
+              registerCaptureFn={registerCaptureFn}
+              nearbyHazardsCount={nearbyCount}
+            />
+            <PolicyAlignmentSection />
+          </>
         )}
 
         {activeTab === 'intelligence' && (
@@ -261,7 +293,15 @@ export default function App() {
         )}
 
         {activeTab === 'authority' && (
-          <AuthorityDashboardView backendOnline={backendHealth !== null} />
+          <AuthorityDashboardView backendOnline={backendHealth !== null} gps={gps} />
+        )}
+
+        {activeTab === 'highway' && (
+          <HighwayIntelligenceView
+            backendOnline={backendHealth !== null}
+            gps={gps}
+            onStartGps={startGps}
+          />
         )}
 
         {activeTab === 'performance' && (
@@ -275,7 +315,7 @@ export default function App() {
       <footer className="app-footer">
         <div className="app-footer-inner">
           <span>
-            <strong>SIGHTLINE</strong> · Road Safety Innovation Challenge 2027 (Theme 1: Safer Speeds on Rural Roads and Highways)
+            <strong>MARGA AI</strong> · AI-Powered Highway Safety Intelligence · Predict Risks. Protect Lives. Make Roads Safer.
           </span>
           <span>
             Research prototype only — not road-certified. Cannot see beyond visible horizon or guarantee accident prevention.

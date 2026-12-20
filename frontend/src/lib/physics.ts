@@ -41,8 +41,19 @@ export interface LocalRiskInput {
   visibility_status: 'clear' | 'reduced' | 'severely_restricted' | 'unknown';
 }
 
+function resolveSpeedDataStatus(
+  speedAvailable: boolean,
+  speedSource: LocalRiskInput['speed_source'],
+): NonNullable<RiskAssessment['speed_data_status']> {
+  if (!speedAvailable) return 'unavailable';
+  if (speedSource === 'gps') return 'measured_gps';
+  if (speedSource === 'gps_derived') return 'estimated_gps_derived';
+  if (speedSource === 'manual_test') return 'manual_test';
+  return 'unavailable';
+}
+
 export function calculateRiskClient(req: LocalRiskInput): RiskAssessment {
-  const [mu, muNote] = SURFACE_FRICTION_TABLE[req.surface_condition];
+  const [mu, muNote] = SURFACE_FRICTION_TABLE[req.surface_condition] ?? SURFACE_FRICTION_TABLE.unknown;
   const aBraking = mu * GRAVITY_MPS2 * req.brake_efficiency;
 
   const assumptions = {
@@ -51,7 +62,7 @@ export function calculateRiskClient(req: LocalRiskInput): RiskAssessment {
     friction_coefficient_mu: mu,
     friction_range_note: muNote,
     brake_efficiency: req.brake_efficiency,
-    effective_deceleration_mps2: Number(aBraking.toFixed(3)),
+    effective_deceleration_mps2: Number.isFinite(aBraking) ? Number(aBraking.toFixed(3)) : 0,
     lateral_accel_limit_mps2: req.lateral_accel_limit_mps2,
     safety_factor: req.safety_factor,
     gravity_mps2: GRAVITY_MPS2,
@@ -59,17 +70,68 @@ export function calculateRiskClient(req: LocalRiskInput): RiskAssessment {
 
   const missing: string[] = [];
   const reasons: string[] = [];
-  const speedAvailable = req.vehicle_speed_kmh !== null && req.speed_source !== 'unavailable';
+
+  const rawSpeed = req.vehicle_speed_kmh;
+  const speedValidNumber = rawSpeed !== null && Number.isFinite(rawSpeed) && rawSpeed >= 0;
+  const speedAvailable = speedValidNumber && req.speed_source !== 'unavailable';
+  const speedDataStatus = resolveSpeedDataStatus(speedAvailable, req.speed_source);
   if (!speedAvailable) {
-    missing.push('Vehicle speed (GPS speed unavailable and no manual test speed set)');
+    if (rawSpeed !== null && !speedValidNumber) {
+      missing.push('Vehicle speed is invalid (must be a finite non-negative number)');
+    } else {
+      missing.push('Vehicle speed (GPS speed unavailable and no manual test speed set)');
+    }
   }
 
+  const reactionValid = Number.isFinite(req.reaction_time_s) && req.reaction_time_s > 0;
+  if (!reactionValid) {
+    missing.push('Valid positive reaction time t_r (seconds)');
+  }
+
+  const brakingValid =
+    Number.isFinite(req.brake_efficiency) &&
+    req.brake_efficiency > 0 &&
+    Number.isFinite(aBraking) &&
+    aBraking > 0;
+  if (!brakingValid) {
+    missing.push('Valid positive braking deceleration assumptions (μ and brake efficiency)');
+  }
+
+  // Physical stopping distances depend ONLY on speed, reaction time, and braking deceleration —
+  // independent of whether reliable road sight distance is available.
+  let vMs: number | null = null;
+  let dReaction: number | null = null;
+  let dBraking: number | null = null;
+  let dTotal: number | null = null;
+  if (speedAvailable && rawSpeed !== null) {
+    vMs = rawSpeed / 3.6;
+    if (reactionValid) dReaction = vMs * req.reaction_time_s;
+    if (brakingValid) dBraking = (vMs * vMs) / (2 * aBraking);
+    if (dReaction !== null && dBraking !== null) dTotal = dReaction + dBraking;
+  }
+  const stoppingDistanceStatus: NonNullable<RiskAssessment['stopping_distance_status']> =
+    dTotal !== null ? 'estimated' : 'unavailable';
+
   const candidates: Array<[number, string]> = [];
-  if (req.available_sight_distance_m !== null) {
-    const unc = req.sight_distance_uncertainty_m ?? 0;
+  if (
+    req.available_sight_distance_m !== null &&
+    Number.isFinite(req.available_sight_distance_m) &&
+    req.available_sight_distance_m > 0
+  ) {
+    const unc =
+      req.sight_distance_uncertainty_m !== null &&
+      Number.isFinite(req.sight_distance_uncertainty_m) &&
+      req.sight_distance_uncertainty_m >= 0
+        ? req.sight_distance_uncertainty_m
+        : 0;
     candidates.push([Math.max(2, req.available_sight_distance_m - unc), 'available visible sight distance (lower bound)']);
   }
-  if (req.nearest_obstacle_distance_m !== null && req.nearest_obstacle_in_corridor) {
+  if (
+    req.nearest_obstacle_distance_m !== null &&
+    req.nearest_obstacle_in_corridor &&
+    Number.isFinite(req.nearest_obstacle_distance_m) &&
+    req.nearest_obstacle_distance_m > 0
+  ) {
     candidates.push([req.nearest_obstacle_distance_m, `in-corridor ${req.nearest_obstacle_label ?? 'obstacle'}`]);
   }
 
@@ -87,9 +149,17 @@ export function calculateRiskClient(req: LocalRiskInput): RiskAssessment {
   } else {
     missing.push('Reliable available sight distance or calibrated obstacle distance');
   }
+  const availableDistanceStatus: NonNullable<RiskAssessment['available_distance_status']> =
+    conservativeAvailM !== null ? 'estimated' : 'unavailable';
 
   let curveAdvisoryKmh: number | null = null;
-  if (req.estimated_curve_radius_m !== null) {
+  if (
+    req.estimated_curve_radius_m !== null &&
+    Number.isFinite(req.estimated_curve_radius_m) &&
+    req.estimated_curve_radius_m > 0 &&
+    Number.isFinite(req.lateral_accel_limit_mps2) &&
+    req.lateral_accel_limit_mps2 > 0
+  ) {
     curveAdvisoryKmh = Number((Math.sqrt(req.lateral_accel_limit_mps2 * req.estimated_curve_radius_m) * 3.6).toFixed(1));
     reasons.push(
       `Estimated curve radius ~${req.estimated_curve_radius_m.toFixed(0)} m yields lateral-comfort limit ${curveAdvisoryKmh.toFixed(0)} km/h.`,
@@ -97,7 +167,7 @@ export function calculateRiskClient(req: LocalRiskInput): RiskAssessment {
   }
 
   let sightAdvisoryKmh: number | null = null;
-  if (conservativeAvailM !== null) {
+  if (conservativeAvailM !== null && reactionValid && brakingValid) {
     sightAdvisoryKmh = Number(
       (solveSafeSpeedMs(conservativeAvailM, req.reaction_time_s, aBraking, req.safety_factor) * 3.6).toFixed(1),
     );
@@ -109,7 +179,16 @@ export function calculateRiskClient(req: LocalRiskInput): RiskAssessment {
   if (req.posted_speed_limit_kmh !== null && advCandidates.length > 0) advCandidates.push(req.posted_speed_limit_kmh);
   const advisoryKmh = advCandidates.length > 0 ? Number(Math.min(...advCandidates).toFixed(1)) : null;
 
-  if (!speedAvailable || conservativeAvailM === null) {
+  if (speedAvailable && req.speed_source === 'manual_test' && rawSpeed !== null) {
+    reasons.push(`Using MANUAL TEST speed input (${rawSpeed.toFixed(1)} km/h), not live GPS.`);
+  }
+
+  if (!speedAvailable || conservativeAvailM === null || dTotal === null) {
+    if (speedAvailable && rawSpeed !== null && vMs !== null && dTotal !== null) {
+      reasons.push(
+        `Estimated stopping distance at ${rawSpeed.toFixed(1)} km/h (${vMs.toFixed(1)} m/s): reaction ${dReaction!.toFixed(1)} m + braking ${dBraking!.toFixed(1)} m = ${dTotal.toFixed(1)} m (using assumed ${req.surface_condition} μ=${mu.toFixed(2)}, t_r=${req.reaction_time_s.toFixed(1)} s). Safety margin and risk tier withheld without reliable available sight distance.`,
+      );
+    }
     if (req.visibility_status === 'reduced' || req.visibility_status === 'severely_restricted') {
       reasons.push(`Visual clarity is ${req.visibility_status.replace('_', ' ')}.`);
     }
@@ -118,13 +197,16 @@ export function calculateRiskClient(req: LocalRiskInput): RiskAssessment {
       risk_level: 'INSUFFICIENT_DATA',
       speed_available: speedAvailable,
       speed_source: req.speed_source,
-      vehicle_speed_ms: speedAvailable && req.vehicle_speed_kmh !== null ? Number((req.vehicle_speed_kmh / 3.6).toFixed(3)) : null,
-      vehicle_speed_kmh: speedAvailable && req.vehicle_speed_kmh !== null ? Number(req.vehicle_speed_kmh.toFixed(1)) : null,
-      reaction_distance_m: null,
-      braking_distance_m: null,
-      total_stopping_distance_m: null,
+      speed_data_status: speedDataStatus,
+      vehicle_speed_ms: vMs !== null ? Number(vMs.toFixed(3)) : null,
+      vehicle_speed_kmh: speedAvailable && rawSpeed !== null ? Number(rawSpeed.toFixed(1)) : null,
+      reaction_distance_m: dReaction !== null ? Number(dReaction.toFixed(2)) : null,
+      braking_distance_m: dBraking !== null ? Number(dBraking.toFixed(2)) : null,
+      total_stopping_distance_m: dTotal !== null ? Number(dTotal.toFixed(2)) : null,
+      stopping_distance_status: stoppingDistanceStatus,
       available_distance_m: availableDistanceM !== null ? Number(availableDistanceM.toFixed(1)) : null,
       conservative_available_distance_m: conservativeAvailM !== null ? Number(conservativeAvailM.toFixed(1)) : null,
+      available_distance_status: availableDistanceStatus,
       stopping_margin_m: null,
       stopping_ratio: null,
       curve_advisory_speed_kmh: curveAdvisoryKmh,
@@ -137,19 +219,15 @@ export function calculateRiskClient(req: LocalRiskInput): RiskAssessment {
     };
   }
 
-  const speedKmh = req.vehicle_speed_kmh!;
-  const vMs = speedKmh / 3.6;
-  const dReaction = vMs * req.reaction_time_s;
-  const dBraking = (vMs * vMs) / (2 * aBraking);
-  const dTotal = dReaction + dBraking;
+  const speedKmh = rawSpeed!;
+  const vMsFinal = vMs!;
+  const dReactionFinal = dReaction!;
+  const dBrakingFinal = dBraking!;
   const margin = conservativeAvailM - dTotal;
   const ratio = dTotal / conservativeAvailM;
 
-  if (req.speed_source === 'manual_test') {
-    reasons.push(`Using MANUAL TEST speed input (${speedKmh.toFixed(1)} km/h), not live GPS.`);
-  }
   reasons.push(
-    `At ${speedKmh.toFixed(1)} km/h (${vMs.toFixed(1)} m/s): reaction ${dReaction.toFixed(1)} m + braking ${dBraking.toFixed(1)} m = ${dTotal.toFixed(1)} m vs ${conservativeAvailM.toFixed(1)} m conservative ${limitingConstraint}.`,
+    `At ${speedKmh.toFixed(1)} km/h (${vMsFinal.toFixed(1)} m/s): reaction ${dReactionFinal.toFixed(1)} m + braking ${dBrakingFinal.toFixed(1)} m = ${dTotal.toFixed(1)} m vs ${conservativeAvailM.toFixed(1)} m conservative ${limitingConstraint}.`,
   );
 
   const vruCloseCritical =
@@ -190,13 +268,16 @@ export function calculateRiskClient(req: LocalRiskInput): RiskAssessment {
     risk_level: riskLevel,
     speed_available: true,
     speed_source: req.speed_source,
-    vehicle_speed_ms: Number(vMs.toFixed(3)),
+    speed_data_status: speedDataStatus,
+    vehicle_speed_ms: Number(vMsFinal.toFixed(3)),
     vehicle_speed_kmh: Number(speedKmh.toFixed(1)),
-    reaction_distance_m: Number(dReaction.toFixed(2)),
-    braking_distance_m: Number(dBraking.toFixed(2)),
+    reaction_distance_m: Number(dReactionFinal.toFixed(2)),
+    braking_distance_m: Number(dBrakingFinal.toFixed(2)),
     total_stopping_distance_m: Number(dTotal.toFixed(2)),
+    stopping_distance_status: 'estimated',
     available_distance_m: availableDistanceM !== null ? Number(availableDistanceM.toFixed(1)) : null,
     conservative_available_distance_m: Number(conservativeAvailM.toFixed(1)),
+    available_distance_status: 'estimated',
     stopping_margin_m: Number(margin.toFixed(2)),
     stopping_ratio: Number(ratio.toFixed(3)),
     curve_advisory_speed_kmh: curveAdvisoryKmh,

@@ -93,9 +93,9 @@ export function SpeedRiskView({ analysis, gps, config, onChangeConfig }: SpeedRi
             {liveRisk.total_stopping_distance_m != null ? `${liveRisk.total_stopping_distance_m.toFixed(1)} m` : 'Unavailable'}
           </div>
           <div className="metric-sub mono">
-            {liveRisk.reaction_distance_m != null
-              ? `React ${liveRisk.reaction_distance_m.toFixed(1)} + Brake ${liveRisk.braking_distance_m?.toFixed(1)} m`
-              : 'Needs speed & sight distance'}
+            {liveRisk.reaction_distance_m != null && liveRisk.braking_distance_m != null
+              ? `Est. · React ${liveRisk.reaction_distance_m.toFixed(1)} + Brake ${liveRisk.braking_distance_m.toFixed(1)} m`
+              : 'Needs valid speed'}
           </div>
         </div>
         <div className="card">

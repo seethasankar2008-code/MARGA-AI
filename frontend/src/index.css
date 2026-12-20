@@ -1,6 +1,6 @@
 /* =====================================================================
-   SIGHTLINE Design System
-   Sophisticated light lavender, electric blue, silver & neutral surfaces
+   MARGA AI Design System
+   Deep-tech blue, silver & controlled cyan accents on neutral surfaces
    with WCAG-compliant contrast, container queries, and optional dark mode.
    ===================================================================== */
 
@@ -10,30 +10,32 @@
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Surfaces */
-  --bg-canvas: #f4f5f9;
-  --bg-subtle: #ebedf5;
+  --bg-canvas: #f3f6fa;
+  --bg-subtle: #e9eef5;
   --bg-surface: #ffffff;
-  --bg-lavender: #f2effd;
-  --bg-lavender-strong: #e7e2fb;
-  --bg-blue-tint: #eff5ff;
+  --bg-lavender: #edf5f9;
+  --bg-lavender-strong: #dcecf4;
+  --bg-blue-tint: #edf4ff;
 
   /* Borders */
-  --border-subtle: #e0e4f0;
-  --border-strong: #b9c1d6;
-  --border-focus: #2563eb;
+  --border-subtle: #d8e1ec;
+  --border-strong: #aebcd0;
+  --border-focus: #0891b2;
 
   /* Text inks (4.5:1+ on white and canvas) */
   --ink-primary: #0f172a;
   --ink-secondary: #334155;
-  --ink-muted: #526076;
+  --ink-muted: #506179;
 
-  /* Brand accents */
-  --accent-blue: #2563eb;
-  --accent-blue-hover: #1d4ed8;
-  --accent-blue-ink: #1e40af;
-  --accent-lavender: #6d5bd0;
-  --accent-lavender-hover: #5b49be;
-  --accent-lavender-ink: #4c3ca3;
+  /* Brand accents (blue / silver / controlled cyan) */
+  --accent-blue: #1d4ed8;
+  --accent-blue-hover: #1e40af;
+  --accent-blue-ink: #1e3a8a;
+  --accent-lavender: #0e7490;
+  --accent-lavender-hover: #155e75;
+  --accent-lavender-ink: #155e75;
+  --accent-cyan: #0891b2;
+  --accent-cyan-ink: #0e7490;
 
   /* Semantic risk colors (always paired with icon + text) */
   --risk-low-bg: #ecfdf5;
@@ -66,16 +68,16 @@
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg-canvas: #0c101b;
-  --bg-subtle: #141a2b;
-  --bg-surface: #171e31;
-  --bg-lavender: #1f1b38;
-  --bg-lavender-strong: #2b254e;
-  --bg-blue-tint: #132240;
+  --bg-canvas: #0b1120;
+  --bg-subtle: #131c31;
+  --bg-surface: #162036;
+  --bg-lavender: #12263a;
+  --bg-lavender-strong: #19354f;
+  --bg-blue-tint: #132544;
 
-  --border-subtle: #28324b;
-  --border-strong: #475577;
-  --border-focus: #60a5fa;
+  --border-subtle: #25344f;
+  --border-strong: #415575;
+  --border-focus: #22d3ee;
 
   --ink-primary: #f1f5f9;
   --ink-secondary: #cbd5e1;
@@ -84,9 +86,11 @@
   --accent-blue: #3b82f6;
   --accent-blue-hover: #2563eb;
   --accent-blue-ink: #93c5fd;
-  --accent-lavender: #8b7ae6;
-  --accent-lavender-hover: #7c6ae0;
-  --accent-lavender-ink: #c4b5fd;
+  --accent-lavender: #0891b2;
+  --accent-lavender-hover: #0e7490;
+  --accent-lavender-ink: #67e8f9;
+  --accent-cyan: #22d3ee;
+  --accent-cyan-ink: #67e8f9;
 
   --risk-low-bg: #07281e;
   --risk-low-border: #10b981;
@@ -898,6 +902,45 @@ dialog.app-dialog::backdrop {
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
+}
+
+/* Policy Alignment Reference Section */
+.policy-section {
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+}
+
+.policy-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 0.75rem;
+}
+
+.policy-card {
+  padding: 0.75rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+}
+
+.policy-icon-wrap {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  border-radius: 6px;
+  background: var(--bg-blue-tint);
+  color: var(--accent-blue-ink);
+  border: 1px solid color-mix(in oklab, var(--accent-blue) 20%, transparent);
+}
+
+.policy-disclaimer {
+  margin: 0.7rem 0 0;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+  line-height: 1.45;
 }
 
 /* Footer */

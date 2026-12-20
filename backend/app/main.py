@@ -1,4 +1,4 @@
-"""SIGHTLINE FastAPI backend — REST + WebSocket real-time road-safety inference."""
+"""MARGA AI FastAPI backend — REST + WebSocket real-time highway safety inference."""
 
 from __future__ import annotations
 
@@ -17,10 +17,16 @@ import numpy as np
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
+from .action_tracking import SpeedRiskEventStore, create_authority_router
+from .curve_intelligence import analyze_curve_intelligence
 from .database import HazardDatabase
 from .detector import create_default_detector
 from .geometry import analyze_road_geometry, build_epistemic_summary, enrich_detections_with_geometry
+from .highway_router import HighwayIntelligenceStore, create_highway_router
+from .nightguard import NightGuardEventStore, analyze_nightguard, create_nightguard_router
 from .physics import calculate_risk
+from .traffic_intelligence import analyze_traffic_intelligence
+from .tracker import SimpleIoUTracker
 from .schemas import (
     AnalysisResponse,
     CameraCalibration,
@@ -38,9 +44,9 @@ from .schemas import (
 from .warnings import WarningEngine
 
 app = FastAPI(
-    title="SIGHTLINE Road Safety Intelligence API",
+    title="MARGA AI Highway Safety Intelligence API",
     version="1.0.0",
-    description="Real-time computer vision, road geometry, sight-distance estimation, and SI physics speed-risk engine.",
+    description="AI-powered highway safety intelligence, curve & oncoming-traffic analytics, NIGHTGUARD glare detection, and SI physics speed-risk engine.",
 )
 
 origins = [o.strip() for o in os.getenv("SIGHTLINE_CORS_ORIGINS", "*").split(",") if o.strip()]
@@ -55,6 +61,20 @@ app.add_middleware(
 detector = create_default_detector()
 warning_engine = WarningEngine(cooldown_seconds=6.0)
 hazard_db = HazardDatabase()
+highway_store = HighwayIntelligenceStore()
+nightguard_store = NightGuardEventStore(hazard_db.db_path)
+speed_risk_store = SpeedRiskEventStore(hazard_db.db_path)
+object_tracker = SimpleIoUTracker()
+app.include_router(create_highway_router(hazard_db=hazard_db, store=highway_store))
+app.include_router(
+    create_authority_router(
+        hazard_db=hazard_db,
+        speed_store=speed_risk_store,
+        nightguard_store=nightguard_store,
+        highway_store=highway_store,
+    )
+)
+app.include_router(create_nightguard_router(hazard_db=hazard_db, event_store=nightguard_store))
 
 # Rolling window of REAL processed frame latencies (no fabricated numbers)
 latency_history: deque[dict] = deque(maxlen=120)
@@ -84,6 +104,8 @@ def _run_pipeline(
     safety_factor: float,
     conf_threshold: float,
     decode_ms: float,
+    gps_lat: Optional[float] = None,
+    gps_lon: Optional[float] = None,
 ) -> AnalysisResponse:
     global total_frames_processed
     t0 = time.perf_counter()
@@ -132,9 +154,87 @@ def _run_pipeline(
         visibility_status=geometry.visibility_status,
     )
     risk = calculate_risk(risk_req)
-    warnings = warning_engine.evaluate(detections, geometry, sight, risk)
-    epistemic = build_epistemic_summary(detections, geometry, sight)
     risk_ms = (time.perf_counter() - t_risk_start) * 1000.0
+
+    # 4. Multi-object tracking, NIGHTGUARD glare, curve/traffic intelligence & warnings
+    t_warn_start = time.perf_counter()
+    active_tracks = object_tracker.update(detections, source_mode=source_mode)
+    nightguard_res = analyze_nightguard(frame_bgr, geometry, detections)
+
+    matched_seg_id: Optional[str] = None
+    if gps_lat is not None and gps_lon is not None and highway_store.segments:
+        from .database import haversine_m
+        nearest_seg = min(
+            highway_store.segments,
+            key=lambda s: haversine_m(gps_lat, gps_lon, s.midpoint.lat, s.midpoint.lon),
+        )
+        if haversine_m(gps_lat, gps_lon, nearest_seg.midpoint.lat, nearest_seg.midpoint.lon) <= 150.0:
+            matched_seg_id = nearest_seg.segment_id
+
+    if nightguard_res.active and nightguard_res.severity in ("moderate", "severe"):
+        nightguard_store.maybe_record(
+            nightguard_res,
+            source_mode=source_mode,
+            frame_bgr=frame_bgr,
+            latitude=gps_lat,
+            longitude=gps_lon,
+            segment_id=matched_seg_id,
+        )
+
+    if risk.risk_level in ("HIGH", "CRITICAL"):
+        speed_risk_store.maybe_record(
+            risk,
+            source_mode=source_mode,
+            latitude=gps_lat,
+            longitude=gps_lon,
+            segment_id=matched_seg_id,
+        )
+
+    curve_intel = analyze_curve_intelligence(
+        geometry,
+        gps_lat=gps_lat,
+        gps_lon=gps_lon,
+        osm_segments=highway_store.segments,
+    )
+    traffic_intel = analyze_traffic_intelligence(
+        detections,
+        active_tracks,
+        geometry,
+        vehicle_speed_kmh=vehicle_speed_kmh if speed_source != "unavailable" else None,
+    )
+    warnings = warning_engine.evaluate(
+        detections,
+        geometry,
+        sight,
+        risk,
+        curve_intel=curve_intel,
+        traffic_intel=traffic_intel,
+        nightguard=nightguard_res,
+    )
+    epistemic = build_epistemic_summary(detections, geometry, sight)
+
+    # Concise driver-facing response summary (prioritizes immediate action)
+    if traffic_intel.wrong_way_detected:
+        driver_response = "Slow immediately, prepare to yield or move safely left — potential wrong-way vehicle."
+    elif risk.risk_level == "CRITICAL":
+        driver_response = "Reduce speed immediately — stopping distance exceeds available visibility."
+    elif nightguard_res.severity == "severe" and nightguard_res.driver_recommendation:
+        driver_response = nightguard_res.driver_recommendation
+    elif traffic_intel.dangerous_overtaking_detected or traffic_intel.oncoming_risk_elevated:
+        driver_response = "Hold lane and reduce speed — oncoming traffic conflict ahead."
+    elif curve_intel.severity in ("hairpin", "sharp") or curve_intel.blind_curve_suspected:
+        driver_response = "Decelerate before curve entry and keep left — restricted visibility ahead."
+    elif nightguard_res.severity == "moderate" and nightguard_res.driver_recommendation:
+        driver_response = nightguard_res.driver_recommendation
+    elif risk.risk_level == "HIGH":
+        driver_response = "Ease off accelerator and increase following gap."
+    elif risk.risk_level == "MODERATE":
+        driver_response = "Proceed cautiously and stay alert for changing visibility."
+    elif risk.risk_level == "LOW":
+        driver_response = "Maintain safe speed and monitor visible corridor."
+    else:
+        driver_response = "Drive attentively — insufficient validated inputs for automated speed advisory."
+    warn_ms = (time.perf_counter() - t_warn_start) * 1000.0
 
     total_ms = decode_ms + (time.perf_counter() - t0) * 1000.0
     latency = LatencyBreakdown(
@@ -142,6 +242,7 @@ def _run_pipeline(
         detection_ms=round(det_ms, 2),
         geometry_ms=round(geo_ms, 2),
         risk_ms=round(risk_ms, 2),
+        warning_ms=round(warn_ms, 2),
         total_ms=round(total_ms, 2),
     )
 
@@ -177,6 +278,10 @@ def _run_pipeline(
         warnings=warnings,
         epistemic_summary=epistemic,
         latency=latency,
+        curve_intelligence=curve_intel.model_dump(),
+        traffic_intelligence=traffic_intel.model_dump(),
+        nightguard=nightguard_res.model_dump(),
+        driver_response_summary=driver_response,
     )
 
 
@@ -243,6 +348,8 @@ async def analyze_frame(
         safety_factor=float(meta.get("safety_factor", 1.25)),
         conf_threshold=float(meta.get("conf_threshold", 0.30)),
         decode_ms=decode_ms,
+        gps_lat=meta.get("gps_lat"),
+        gps_lon=meta.get("gps_lon"),
     )
 
 
@@ -281,6 +388,8 @@ async def websocket_analyze(ws: WebSocket) -> None:
                     safety_factor=float(payload.get("safety_factor", 1.25)),
                     conf_threshold=float(payload.get("conf_threshold", 0.30)),
                     decode_ms=decode_ms,
+                    gps_lat=payload.get("gps_lat"),
+                    gps_lon=payload.get("gps_lon"),
                 )
                 await ws.send_json(res.model_dump())
             except Exception as exc:

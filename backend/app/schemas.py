@@ -42,6 +42,10 @@ class Detection(BaseModel):
     distance_uncertainty_m: Optional[float] = None
     distance_method: Optional[str] = None
     epistemic_tier: EpistemicTier = "detected"
+    track_id: Optional[int] = None
+    lane_zone: Optional[Literal["ego_lane", "opposite_lane", "shoulder", "uncertain"]] = None
+    movement_direction: Optional[Literal["approaching", "receding", "stationary", "uncertain"]] = None
+    ttc_s: Optional[float] = None
 
 
 class CameraCalibration(BaseModel):
@@ -157,13 +161,16 @@ class RiskAssessment(BaseModel):
     risk_level: RiskLevel
     speed_available: bool
     speed_source: str
+    speed_data_status: Literal["measured_gps", "estimated_gps_derived", "manual_test", "unavailable"] = "unavailable"
     vehicle_speed_ms: Optional[float] = None
     vehicle_speed_kmh: Optional[float] = None
     reaction_distance_m: Optional[float] = None
     braking_distance_m: Optional[float] = None
     total_stopping_distance_m: Optional[float] = None
+    stopping_distance_status: Literal["estimated", "unavailable"] = "unavailable"
     available_distance_m: Optional[float] = None
     conservative_available_distance_m: Optional[float] = None
+    available_distance_status: Literal["estimated", "unavailable"] = "unavailable"
     stopping_margin_m: Optional[float] = None
     stopping_ratio: Optional[float] = None
     curve_advisory_speed_kmh: Optional[float] = None
@@ -191,6 +198,7 @@ class LatencyBreakdown(BaseModel):
     detection_ms: float
     geometry_ms: float
     risk_ms: float
+    warning_ms: float = 0.0
     total_ms: float
 
 
@@ -211,6 +219,10 @@ class AnalysisResponse(BaseModel):
     warnings: list[WarningItem]
     epistemic_summary: EpistemicSummary
     latency: LatencyBreakdown
+    curve_intelligence: Optional[dict] = None
+    traffic_intelligence: Optional[dict] = None
+    nightguard: Optional[dict] = None
+    driver_response_summary: Optional[str] = None
     disclaimer: str = (
         "Research prototype only — not a certified ADAS/AEB system. "
         "Cannot detect hazards hidden around blind curves or guarantee accident prevention."

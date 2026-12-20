@@ -199,7 +199,7 @@ export function PerformanceView({ backendOnline, latestAnalysis }: PerformanceVi
         ) : (
           <div style={{ fontSize: '0.85rem', color: 'var(--ink-secondary)' }}>
             <p style={{ marginTop: 0 }}>
-              No evaluation report has been generated yet. SIGHTLINE never displays invented accuracy percentages. To benchmark on your own labelled footage (e.g., BDD100K, KITTI, TuSimple, IDD), run:
+              No evaluation report has been generated yet. MARGA AI never displays invented accuracy percentages. To benchmark on your own labelled footage (e.g., BDD100K, KITTI, TuSimple, IDD), run:
             </p>
             <pre
               className="mono"

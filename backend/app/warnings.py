@@ -33,6 +33,10 @@ class WarningEngine:
         geometry: RoadGeometry,
         sight: SightDistanceEstimate,
         risk: RiskAssessment,
+        *,
+        curve_intel: Optional[object] = None,
+        traffic_intel: Optional[object] = None,
+        nightguard: Optional[object] = None,
     ) -> list[WarningItem]:
         now_mono = time.monotonic()
         ts_iso = datetime.now(timezone.utc).isoformat()
@@ -163,8 +167,31 @@ class WarningEngine:
                     dist=nearest_veh.estimated_distance_m,
                 )
 
-        # 4. Headlight glare & restricted visibility (non-duplicate: glare emits HEADLIGHT_GLARE instead of generic alert)
-        if geometry.glare_detected and geometry.lighting_condition in ("night_glare", "glare"):
+        # 4. Headlight glare & restricted visibility (non-duplicate: merges NIGHTGUARD evidence cleanly)
+        ng_active = bool(nightguard is not None and getattr(nightguard, "active", False))
+        ng_sev = getattr(nightguard, "severity", "none") if ng_active else "none"
+        ng_score = float(getattr(nightguard, "glare_score", 0.0)) if ng_active else 0.0
+        ng_pairs = int(getattr(nightguard, "headlight_pairs_detected", 0)) if ng_active else 0
+        ng_rec = getattr(nightguard, "driver_recommendation", None) if ng_active else None
+
+        if ng_sev in ("moderate", "severe"):
+            sev = "warning" if ng_sev == "severe" else "caution"
+            pair_txt = f", {ng_pairs} headlight pair(s)" if ng_pairs > 0 else ""
+            msg = (
+                f"WARNING: Severe oncoming headlight glare (NIGHTGUARD {ng_score:.0f}/100) — reduce speed smoothly."
+                if ng_sev == "severe"
+                else f"CAUTION: Moderate headlight glare detected (NIGHTGUARD {ng_score:.0f}/100)."
+            )
+            push(
+                "headlight_glare",
+                sev,
+                "HEADLIGHT_GLARE",
+                msg,
+                f"{ng_rec or 'Avoid looking directly into oncoming beams.'} (score {ng_score:.0f}/100{pair_txt})",
+                speakable=True,
+                dist=sight.estimated_distance_m,
+            )
+        elif geometry.glare_detected and geometry.lighting_condition in ("night_glare", "glare"):
             gl_pct = (geometry.local_glare_ratio if geometry.local_glare_ratio is not None else geometry.glare_ratio) * 100.0
             sev = "warning" if not geometry.visibility_reliable else "caution"
             push(
@@ -201,8 +228,49 @@ class WarningEngine:
                 dist=sight.estimated_distance_m,
             )
 
-        # 5. Detected curve (ONLY on validated road scenes)
-        if geometry.road_scene_status == "valid_road" and geometry.curvature_direction in ("left", "right"):
+        # 5. Detected or map-predicted curve intelligence (suppresses false alerts on non-road scenes)
+        curve_handled = False
+        if curve_intel is not None:
+            c_sev = getattr(curve_intel, "severity", "unknown")
+            c_dir = getattr(curve_intel, "direction", "unknown")
+            c_src = getattr(curve_intel, "source", "unavailable")
+            c_blind = bool(getattr(curve_intel, "blind_curve_suspected", False))
+            c_rad = getattr(curve_intel, "estimated_radius_m", None)
+            map_c = getattr(curve_intel, "map_predicted_curve", None)
+            src_label = (
+                "Map-predicted (OSM)"
+                if c_src == "map_predicted"
+                else ("Camera + OSM" if c_src == "combined" else "Camera-detected")
+            )
+            ahead_txt = f" ~{map_c.distance_ahead_m:.0f} m ahead" if (map_c is not None and c_src in ("map_predicted", "combined")) else ""
+            rad_txt = f" (~{c_rad:.0f} m radius est.)" if c_rad is not None else ""
+
+            if c_sev in ("sharp", "hairpin"):
+                curve_handled = True
+                code = "BLIND_CURVE_AHEAD" if c_blind else "SHARP_CURVE_AHEAD"
+                label_txt = "Hairpin bend" if c_sev == "hairpin" else "Sharp curve"
+                push(
+                    f"curve_severe_{c_sev}_{c_src}",
+                    "warning",
+                    code,
+                    f"WARNING: {label_txt} ahead{ahead_txt}{rad_txt} — reduce speed before entry.",
+                    f"Source: {src_label}. Road beyond visible arc cannot be observed by the camera.",
+                    speakable=True,
+                    dist=(map_c.distance_ahead_m if (map_c is not None and c_src == "map_predicted") else sight.estimated_distance_m),
+                )
+            elif c_blind and c_sev == "gradual":
+                curve_handled = True
+                push(
+                    f"curve_blind_{c_src}",
+                    "warning",
+                    "BLIND_CURVE_AHEAD",
+                    f"WARNING: Blind curve risk ({c_dir} bend with restricted visibility){ahead_txt}.",
+                    f"Source: {src_label}. Limited sight line beyond visible curve.",
+                    speakable=True,
+                    dist=sight.estimated_distance_m,
+                )
+
+        if not curve_handled and geometry.road_scene_status == "valid_road" and geometry.curvature_direction in ("left", "right"):
             r_txt = f" (~{geometry.estimated_curve_radius_m:.0f} m radius est.)" if geometry.estimated_curve_radius_m else ""
             push(
                 f"curve_{geometry.curvature_direction}",
@@ -212,6 +280,64 @@ class WarningEngine:
                 "Geometric corridor curvature estimate (Tier B). Hidden obstacles cannot be seen.",
                 speakable=False,
                 dist=sight.estimated_distance_m,
+            )
+
+        # 5b. Lane-aware oncoming / wrong-way / overtaking alerts (ONLY when tracking & lanes are reliable)
+        if traffic_intel is not None:
+            if getattr(traffic_intel, "wrong_way_detected", False):
+                ww = next(
+                    (v for v in getattr(traffic_intel, "vehicles", []) if getattr(v, "wrong_way_suspected", False)),
+                    None,
+                )
+                push(
+                    "wrong_way_vehicle",
+                    "critical",
+                    "WRONG_WAY_VEHICLE",
+                    "CRITICAL: Potential wrong-way vehicle detected closing in ego lane.",
+                    getattr(ww, "risk_reason", None) or "Multi-frame tracked vehicle closing faster than ego speed.",
+                    speakable=True,
+                    dist=getattr(ww, "estimated_distance_m", None),
+                )
+            elif getattr(traffic_intel, "dangerous_overtaking_detected", False) or getattr(
+                traffic_intel, "oncoming_risk_elevated", False
+            ):
+                ov = next(
+                    (
+                        v
+                        for v in getattr(traffic_intel, "vehicles", [])
+                        if getattr(v, "dangerous_overtaking_suspected", False)
+                        or (getattr(v, "lane_zone", "") == "opposite_lane" and getattr(v, "risk_reason", None))
+                    ),
+                    None,
+                )
+                push(
+                    "oncoming_traffic_risk",
+                    "warning",
+                    "ONCOMING_TRAFFIC_RISK",
+                    (
+                        "WARNING: Approaching oncoming vehicle conflict near lane divider."
+                        if getattr(traffic_intel, "dangerous_overtaking_detected", False)
+                        else "WARNING: Close approaching oncoming traffic detected."
+                    ),
+                    getattr(ov, "risk_reason", None) or "Multi-frame tracked opposite-lane approach.",
+                    speakable=True,
+                    dist=getattr(ov, "estimated_distance_m", None),
+                )
+
+        # 5c. Non-VRU/non-vehicle obstacle in lane
+        lane_obstacles = [
+            d for d in detections if d.in_road_corridor and d.category == "other_road_relevant"
+        ]
+        if lane_obstacles:
+            obs = lane_obstacles[0]
+            push(
+                f"hazard_in_lane_{obs.label}",
+                "caution",
+                "HAZARD_IN_LANE",
+                f"CAUTION: Potential hazard ({obs.label}) detected inside visible road corridor.",
+                f"Detector confidence {obs.confidence:.0%} (note: potholes require specialized model).",
+                speakable=False,
+                dist=obs.estimated_distance_m,
             )
 
         # 6. Insufficient data notice (info level, non-intrusive)
@@ -225,4 +351,7 @@ class WarningEngine:
                 speakable=False,
             )
 
+        # Prioritize most urgent warnings first (critical -> warning -> caution -> info)
+        sev_order = {"critical": 0, "warning": 1, "caution": 2, "info": 3}
+        emitted.sort(key=lambda w: sev_order.get(w.severity, 9))
         return emitted

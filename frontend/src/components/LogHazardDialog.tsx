@@ -170,7 +170,7 @@ export function LogHazardDialog({
                 <strong>{gps.display_status}.</strong>{' '}
                 {gps.validation_reason ||
                   gps.error_message ||
-                  'SIGHTLINE never fabricates hazard coordinates. Start GPS tracking and wait for a validated fix to save a hazard record.'}
+                  'MARGA AI never fabricates hazard coordinates. Start GPS tracking and wait for a validated fix to save a hazard record.'}
               </span>
             </div>
           ) : (
