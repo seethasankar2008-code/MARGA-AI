@@ -1262,11 +1262,16 @@ export function LiveMonitorView({
                   placeholder="GPS N/A"
                   style={{ minBlockSize: 30, maxInlineSize: 96, padding: '0.2rem 0.45rem', fontSize: '0.8rem' }}
                   value={riskConfig.manual_test_speed_kmh ?? ''}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    if (e.target.value === '') {
+                      onChangeManualTestSpeed(null);
+                      return;
+                    }
+                    const parsed = Number(e.target.value);
                     onChangeManualTestSpeed(
-                      e.target.value === '' ? null : Math.max(0, Math.min(200, Number(e.target.value))),
-                    )
-                  }
+                      Number.isFinite(parsed) ? Math.max(0, Math.min(200, parsed)) : null,
+                    );
+                  }}
                 />
                 <span className="field-hint" style={{ margin: 0 }}>
                   Bench test only (not GPS)

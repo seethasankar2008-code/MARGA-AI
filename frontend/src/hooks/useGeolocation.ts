@@ -181,6 +181,9 @@ export function useGeolocation(options: GeolocationOptions = {}) {
                 return {
                   ...curr,
                   location_valid: curr.location_valid && res.valid,
+                  speed_kmh: res.valid ? curr.speed_kmh : null,
+                  speed_source: res.valid ? curr.speed_source : 'unavailable',
+                  speed_confidence: res.valid ? curr.speed_confidence : 'unavailable',
                   validation_reason: res.valid ? curr.validation_reason : res.reasons.join(' '),
                   backend_validation: {
                     valid: res.valid,
