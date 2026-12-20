@@ -1,0 +1,25 @@
+# Python / Backend
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.db
+*.sqlite
+*.sqlite3
+.env
+backend/data/osm_cache/
+
+# Large pretrained model binaries (document download URL & SHA-256 in README.md)
+backend/models/*.onnx
+backend/models/*.pt
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.local
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log

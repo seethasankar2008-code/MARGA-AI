@@ -1,0 +1,80 @@
+{
+  "generated_at": "2026-12-19T15:47:09.008099+00:00",
+  "dataset": "IDD-20k Lite (IIIT Hyderabad)",
+  "dataset_path": "C:\\Users\\seeth\\Downloads\\idd-lite\\idd20k_lite",
+  "split": "val",
+  "images_evaluated": 204,
+  "engine": "opencv-dnn-yolox-onnx",
+  "model_name": "object_detection_yolox_2022nov.onnx",
+  "model_license": "Apache-2.0",
+  "conf_threshold": 0.3,
+  "latency_ms": {
+    "avg_detection_ms": 176.63,
+    "p95_detection_ms": 201.96,
+    "avg_geometry_ms": 6.23
+  },
+  "detections_by_class": {
+    "person": 420,
+    "car": 389,
+    "motorcycle": 189,
+    "truck": 150,
+    "bus": 76,
+    "train": 18,
+    "bicycle": 16,
+    "traffic light": 6,
+    "cow": 1,
+    "elephant": 1
+  },
+  "total_detections": 1266,
+  "frame_level_presence": {
+    "vehicles_gt_id_3": {
+      "tp": 184,
+      "fp": 0,
+      "fn": 15,
+      "precision": 1.0,
+      "recall": 0.9246,
+      "f1": 0.9608
+    },
+    "living_things_gt_id_2": {
+      "tp": 142,
+      "fp": 0,
+      "fn": 47,
+      "precision": 1.0,
+      "recall": 0.7513,
+      "f1": 0.858
+    }
+  },
+  "box_mask_sanity_check": {
+    "boxes_checked": 1260,
+    "boxes_with_gt_overlap_ge_15pct": 1225,
+    "hit_rate": 0.9722
+  },
+  "geometry_stats": {
+    "road_scene_status": {
+      "valid_road": 189,
+      "uncertain_road": 15
+    },
+    "false_rejections_count": 0,
+    "false_rejections_sample": [],
+    "visibility_status": {
+      "clear": 164,
+      "reduced": 30,
+      "severely_restricted": 10
+    },
+    "lighting_condition": {
+      "dim": 85,
+      "daylight": 118,
+      "illuminated_night": 1
+    },
+    "lane_marking_visibility": {
+      "partial": 105,
+      "good": 76,
+      "poor": 23
+    }
+  },
+  "limitations": [
+    "IDD-20k Lite images are low resolution (320x227) and coarse 7-class semantic masks, not 2D/3D instance boxes.",
+    "Frame-level presence metrics measure coarse category agreement only \u2014 NOT COCO mAP or road certification.",
+    "Pretrained COCO YOLOX-S does not include an auto-rickshaw class; some Indian vehicles/buses trigger domain-gap misclassifications (e.g. 'train')."
+  ]
+}
