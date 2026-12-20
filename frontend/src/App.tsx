@@ -3,6 +3,7 @@ import {
   Activity,
   Building2,
   Camera,
+  CarFront,
   Eye,
   Gauge,
   Map,
@@ -33,28 +34,55 @@ import { MargaLogo } from './components/MargaLogo';
 import { PolicyAlignmentSection } from './components/PolicyAlignmentSection';
 import { RiskBadge } from './components/RiskBadge';
 
-type TabId = 'live' | 'intelligence' | 'risk' | 'map' | 'authority' | 'highway' | 'performance';
+type PortalId = 'driver' | 'authority';
+type DriverTabId = 'live' | 'intelligence' | 'risk' | 'map';
+type AuthorityTabId = 'overview' | 'highway' | 'performance';
+type ActiveRoute = { portal: 'driver'; tab: DriverTabId } | { portal: 'authority'; tab: AuthorityTabId };
 
-const NAV_ITEMS: Array<{ id: TabId; label: string; icon: typeof Camera }> = [
+const DRIVER_NAV_ITEMS: Array<{ id: DriverTabId; label: string; icon: typeof Camera }> = [
   { id: 'live', label: 'Live Monitoring', icon: Camera },
   { id: 'intelligence', label: 'Road Intelligence', icon: Eye },
   { id: 'risk', label: 'Speed-Risk Analysis', icon: Gauge },
   { id: 'map', label: 'Hazard Map', icon: Map },
-  { id: 'authority', label: 'Authority Dashboard', icon: Building2 },
+];
+
+const AUTHORITY_NAV_ITEMS: Array<{ id: AuthorityTabId; label: string; icon: typeof Building2 }> = [
+  { id: 'overview', label: 'Risk Overview & Map', icon: Building2 },
   { id: 'highway', label: 'Highway Intelligence', icon: Route },
   { id: 'performance', label: 'Performance & Testing', icon: Activity },
 ];
 
-const VALID_TABS = new Set<TabId>(['live', 'intelligence', 'risk', 'map', 'authority', 'highway', 'performance']);
+function parseHashRoute(rawHash: string): ActiveRoute {
+  const clean = rawHash.replace(/^#\/?/, '').trim().toLowerCase();
+  if (clean === 'authority' || clean === 'authority/overview') {
+    return { portal: 'authority', tab: 'overview' };
+  }
+  if (clean === 'authority/highway' || clean === 'highway') {
+    return { portal: 'authority', tab: 'highway' };
+  }
+  if (clean === 'authority/performance' || clean === 'performance') {
+    return { portal: 'authority', tab: 'performance' };
+  }
+  if (clean === 'driver/intelligence' || clean === 'intelligence') {
+    return { portal: 'driver', tab: 'intelligence' };
+  }
+  if (clean === 'driver/risk' || clean === 'risk') {
+    return { portal: 'driver', tab: 'risk' };
+  }
+  if (clean === 'driver/map' || clean === 'map') {
+    return { portal: 'driver', tab: 'map' };
+  }
+  return { portal: 'driver', tab: 'live' };
+}
 
-function readInitialTab(): TabId {
-  if (typeof window === 'undefined') return 'live';
-  const hash = window.location.hash.replace('#', '') as TabId;
-  return VALID_TABS.has(hash) ? hash : 'live';
+function formatRouteHash(route: ActiveRoute): string {
+  return `#${route.portal}/${route.tab}`;
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<TabId>(readInitialTab);
+  const [route, setRoute] = useState<ActiveRoute>(() =>
+    typeof window !== 'undefined' ? parseHashRoute(window.location.hash) : { portal: 'driver', tab: 'live' },
+  );
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [sourceMode, setSourceMode] = useState<SourceMode>('live');
   const [inferenceMode, setInferenceMode] = useState<InferenceMode>('backend_yolo');
@@ -88,29 +116,40 @@ export default function App() {
   const { gps, startGps, stopGps } = useGeolocation();
   const captureFnRef = useRef<() => string | null>(() => null);
 
-  // Sync URL hash for direct navigation (e.g. /#authority) and browser back/forward
+  // Sync URL hash for direct links (#driver/live, #authority/overview, etc.) & back/forward
   useEffect(() => {
     const onHashChange = () => {
-      const next = window.location.hash.replace('#', '') as TabId;
-      if (VALID_TABS.has(next)) setActiveTab(next);
+      setRoute(parseHashRoute(window.location.hash));
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  const navigateTab = useCallback((id: TabId) => {
-    setActiveTab(id);
-    if (typeof window !== 'undefined' && window.location.hash !== `#${id}`) {
-      window.history.replaceState(null, '', `#${id}`);
+  const navigate = useCallback((next: ActiveRoute) => {
+    setRoute(next);
+    const targetHash = formatRouteHash(next);
+    if (typeof window !== 'undefined' && window.location.hash !== targetHash) {
+      window.history.replaceState(null, '', targetHash);
     }
   }, []);
+
+  const switchPortal = useCallback(
+    (portal: PortalId) => {
+      if (portal === 'driver') {
+        navigate({ portal: 'driver', tab: route.portal === 'driver' ? route.tab : 'live' });
+      } else {
+        navigate({ portal: 'authority', tab: route.portal === 'authority' ? route.tab : 'overview' });
+      }
+    },
+    [navigate, route],
+  );
 
   // Sync theme attribute on document root
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', theme === 'dark' ? '#0c101b' : '#f4f5f9');
+      meta.setAttribute('content', theme === 'dark' ? '#0b1120' : '#f3f6fa');
     }
   }, [theme]);
 
@@ -153,7 +192,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [backendHealth, gps.latitude, gps.longitude]);
+  }, [backendHealth, gps.location_valid, gps.latitude, gps.longitude]);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -187,11 +226,39 @@ export default function App() {
             </div>
           </div>
 
+          {/* Primary Portal Switcher: Two clearly separated portals */}
+          <div className="portal-switcher" role="group" aria-label="MARGA AI portal selector">
+            <button
+              type="button"
+              className="portal-btn"
+              aria-pressed={route.portal === 'driver'}
+              onClick={() => switchPortal('driver')}
+            >
+              <CarFront size={15} aria-hidden="true" />
+              <span>Driver Dashboard</span>
+            </button>
+            <button
+              type="button"
+              className="portal-btn portal-btn-authority"
+              aria-pressed={route.portal === 'authority'}
+              onClick={() => switchPortal('authority')}
+            >
+              <Building2 size={15} aria-hidden="true" />
+              <span>Authority Dashboard</span>
+            </button>
+          </div>
+
           <div className="topbar-status-group">
-            <span className={`badge ${sourceMode === 'live' ? 'badge-blue' : 'badge-lavender'}`}>
-              {sourceMode === 'live' ? 'LIVE MODE' : 'TEST VIDEO MODE'}
-            </span>
-            <RiskBadge level={latestAnalysis?.risk.risk_level ?? 'INSUFFICIENT_DATA'} size="sm" />
+            {route.portal === 'driver' ? (
+              <>
+                <span className={`badge ${sourceMode === 'live' ? 'badge-blue' : 'badge-lavender'}`}>
+                  {sourceMode === 'live' ? 'LIVE MODE' : 'TEST VIDEO MODE'}
+                </span>
+                <RiskBadge level={latestAnalysis?.risk.risk_level ?? 'INSUFFICIENT_DATA'} size="sm" />
+              </>
+            ) : (
+              <span className="badge badge-lavender">AUTHORITY PORTAL</span>
+            )}
             <button
               type="button"
               className="btn btn-sm"
@@ -204,25 +271,47 @@ export default function App() {
           </div>
         </div>
 
-        <nav className="primary-nav" aria-label="Primary sections">
+        {/* Dedicated Sub-Navigation for the Active Portal */}
+        <nav
+          className="primary-nav"
+          aria-label={route.portal === 'driver' ? 'Driver Dashboard sections' : 'Authority Dashboard sections'}
+        >
           <ul className="primary-nav-list">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const isCurrent = activeTab === item.id;
-              return (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    className="nav-btn"
-                    aria-current={isCurrent ? 'page' : undefined}
-                    onClick={() => navigateTab(item.id)}
-                  >
-                    <Icon size={15} aria-hidden="true" />
-                    <span>{item.label}</span>
-                  </button>
-                </li>
-              );
-            })}
+            {route.portal === 'driver'
+              ? DRIVER_NAV_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const isCurrent = route.tab === item.id;
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        className="nav-btn"
+                        aria-current={isCurrent ? 'page' : undefined}
+                        onClick={() => navigate({ portal: 'driver', tab: item.id })}
+                      >
+                        <Icon size={15} aria-hidden="true" />
+                        <span>{item.label}</span>
+                      </button>
+                    </li>
+                  );
+                })
+              : AUTHORITY_NAV_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const isCurrent = route.tab === item.id;
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        className="nav-btn"
+                        aria-current={isCurrent ? 'page' : undefined}
+                        onClick={() => navigate({ portal: 'authority', tab: item.id })}
+                      >
+                        <Icon size={15} aria-hidden="true" />
+                        <span>{item.label}</span>
+                      </button>
+                    </li>
+                  );
+                })}
           </ul>
         </nav>
       </header>
@@ -234,40 +323,38 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === 'live' && (
-          <>
-            <LiveMonitorView
-              sourceMode={sourceMode}
-              onChangeSourceMode={setSourceMode}
-              inferenceMode={inferenceMode}
-              onChangeInferenceMode={setInferenceMode}
-              backendHealth={backendHealth}
-              calibration={calibration}
-              riskConfig={riskConfig}
-              onChangeConfThreshold={(conf) =>
-                setRiskConfig((prev) => ({ ...prev, conf_threshold: conf }))
-              }
-              onChangeManualTestSpeed={(spd) =>
-                setRiskConfig((prev) => ({ ...prev, manual_test_speed_kmh: spd }))
-              }
-              gps={gps}
-              onStartGps={startGps}
-              onStopGps={stopGps}
-              muted={muted}
-              onToggleMute={() => setMuted((m) => !m)}
-              latestAnalysis={latestAnalysis}
-              onAnalysisUpdate={setLatestAnalysis}
-              warningHistory={warningHistory}
-              onPushWarnings={handlePushWarnings}
-              onOpenLogHazard={() => setLogDialogOpen(true)}
-              registerCaptureFn={registerCaptureFn}
-              nearbyHazardsCount={nearbyCount}
-            />
-            <PolicyAlignmentSection />
-          </>
+        {/* PORTAL 1: DRIVER DASHBOARD (vehicle-level safety workspace only) */}
+        {route.portal === 'driver' && route.tab === 'live' && (
+          <LiveMonitorView
+            sourceMode={sourceMode}
+            onChangeSourceMode={setSourceMode}
+            inferenceMode={inferenceMode}
+            onChangeInferenceMode={setInferenceMode}
+            backendHealth={backendHealth}
+            calibration={calibration}
+            riskConfig={riskConfig}
+            onChangeConfThreshold={(conf) =>
+              setRiskConfig((prev) => ({ ...prev, conf_threshold: conf }))
+            }
+            onChangeManualTestSpeed={(spd) =>
+              setRiskConfig((prev) => ({ ...prev, manual_test_speed_kmh: spd }))
+            }
+            gps={gps}
+            onStartGps={startGps}
+            onStopGps={stopGps}
+            muted={muted}
+            onToggleMute={() => setMuted((m) => !m)}
+            latestAnalysis={latestAnalysis}
+            onAnalysisUpdate={setLatestAnalysis}
+            warningHistory={warningHistory}
+            onPushWarnings={handlePushWarnings}
+            onOpenLogHazard={() => setLogDialogOpen(true)}
+            registerCaptureFn={registerCaptureFn}
+            nearbyHazardsCount={nearbyCount}
+          />
         )}
 
-        {activeTab === 'intelligence' && (
+        {route.portal === 'driver' && route.tab === 'intelligence' && (
           <RoadIntelligenceView
             analysis={latestAnalysis}
             calibration={calibration}
@@ -275,7 +362,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'risk' && (
+        {route.portal === 'driver' && route.tab === 'risk' && (
           <SpeedRiskView
             analysis={latestAnalysis}
             gps={gps}
@@ -284,7 +371,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'map' && (
+        {route.portal === 'driver' && route.tab === 'map' && (
           <HazardMapView
             gps={gps}
             backendOnline={backendHealth !== null}
@@ -292,11 +379,15 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'authority' && (
-          <AuthorityDashboardView backendOnline={backendHealth !== null} gps={gps} />
+        {/* PORTAL 2: AUTHORITY DASHBOARD (anonymized highway analytics & management) */}
+        {route.portal === 'authority' && route.tab === 'overview' && (
+          <>
+            <AuthorityDashboardView backendOnline={backendHealth !== null} gps={gps} />
+            <PolicyAlignmentSection />
+          </>
         )}
 
-        {activeTab === 'highway' && (
+        {route.portal === 'authority' && route.tab === 'highway' && (
           <HighwayIntelligenceView
             backendOnline={backendHealth !== null}
             gps={gps}
@@ -304,7 +395,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'performance' && (
+        {route.portal === 'authority' && route.tab === 'performance' && (
           <PerformanceView
             backendOnline={backendHealth !== null}
             latestAnalysis={latestAnalysis}

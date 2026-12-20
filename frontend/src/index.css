@@ -256,6 +256,49 @@ textarea {
   margin-inline-start: auto;
 }
 
+/* Portal Switcher (Driver vs Authority separation) */
+.portal-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.portal-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-block-size: 32px;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.portal-btn:hover {
+  color: var(--ink-primary);
+}
+
+.portal-btn[aria-pressed='true'] {
+  background: var(--bg-surface);
+  color: var(--accent-blue-ink);
+  border-color: color-mix(in oklab, var(--accent-blue) 28%, transparent);
+  box-shadow: var(--shadow-sm);
+}
+
+.portal-btn-authority[aria-pressed='true'] {
+  color: var(--accent-cyan-ink);
+  border-color: color-mix(in oklab, var(--accent-cyan) 34%, transparent);
+}
+
 /* Primary Navigation */
 .primary-nav {
   border-block-start: 1px solid var(--border-subtle);

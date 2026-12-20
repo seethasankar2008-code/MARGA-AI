@@ -200,6 +200,18 @@ export interface TrafficIntelligence {
   dangerous_overtaking_detected: boolean;
   oncoming_risk_elevated: boolean;
   min_ttc_s: number | null;
+  vehicles?: Array<{
+    track_id: number | null;
+    label: string;
+    lane_zone: 'ego_lane' | 'opposite_lane' | 'shoulder' | 'uncertain';
+    movement_direction: 'approaching' | 'receding' | 'stationary' | 'uncertain';
+    estimated_distance_m: number | null;
+    closing_speed_mps: number | null;
+    time_to_collision_s: number | null;
+    wrong_way_suspected: boolean;
+    dangerous_overtaking_suspected: boolean;
+    risk_reason: string | null;
+  }>;
 }
 
 export type ActionStatus = 'pending_inspection' | 'under_review' | 'action_assigned' | 'resolved';

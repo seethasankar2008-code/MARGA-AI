@@ -1334,6 +1334,22 @@ export function LiveMonitorView({
                   {latestAnalysis.traffic_intelligence && !latestAnalysis.traffic_intelligence.analysis_reliable && (
                     <span className="badge">Lane/Oncoming: uncertain</span>
                   )}
+                  {latestAnalysis.traffic_intelligence && latestAnalysis.traffic_intelligence.analysis_reliable && (
+                    <span className={`badge ${latestAnalysis.traffic_intelligence.oncoming_risk_elevated ? 'badge-risk-HIGH' : 'badge-blue'}`}>
+                      Opposite: {latestAnalysis.traffic_intelligence.opposite_lane_vehicles}
+                      {(() => {
+                        const oppMoving = latestAnalysis.traffic_intelligence.vehicles?.find(
+                          (v) => v.lane_zone === 'opposite_lane' && v.closing_speed_mps != null && v.closing_speed_mps > 0,
+                        );
+                        return oppMoving?.closing_speed_mps != null
+                          ? ` · closing ~${(oppMoving.closing_speed_mps * 3.6).toFixed(0)} km/h (est.)`
+                          : '';
+                      })()}
+                      {latestAnalysis.traffic_intelligence.min_ttc_s != null
+                        ? ` · TTC ~${latestAnalysis.traffic_intelligence.min_ttc_s.toFixed(1)}s`
+                        : ''}
+                    </span>
+                  )}
                   {latestAnalysis.nightguard?.night_context && (
                     <span className={`badge ${latestAnalysis.nightguard.severity === 'severe' ? 'badge-risk-CRITICAL' : latestAnalysis.nightguard.severity === 'moderate' ? 'badge-risk-HIGH' : 'badge-lavender'}`}>
                       NIGHTGUARD: {latestAnalysis.nightguard.severity} ({latestAnalysis.nightguard.glare_score.toFixed(0)}/100)

@@ -7,6 +7,8 @@ Starts completely empty — never pretends an officer completed an inspection or
 
 from __future__ import annotations
 
+import hmac
+import os
 import sqlite3
 import threading
 import time
@@ -16,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from .database import HazardDatabase
@@ -425,11 +427,44 @@ def create_authority_router(
     speed_store: Optional[SpeedRiskEventStore] = None,
     nightguard_store: Optional[object] = None,
     highway_store: Optional[object] = None,
+    authority_api_key: Optional[str] = None,
 ) -> APIRouter:
     db = hazard_db or HazardDatabase()
     store = AuthorityActionStore(db.db_path)
     sp_store = speed_store or SpeedRiskEventStore(db.db_path)
     router = APIRouter(prefix="/api/authority", tags=["Authority Safety Management"])
+
+    def _effective_api_key() -> Optional[str]:
+        raw = authority_api_key if authority_api_key is not None else os.getenv("MARGA_AUTHORITY_API_KEY", "")
+        cleaned = raw.strip()
+        return cleaned or None
+
+    def _require_authority_access(
+        x_authority_key: Optional[str] = Header(None, alias="X-Authority-Key"),
+    ) -> None:
+        expected = _effective_api_key()
+        if expected is None:
+            # Local single-user development mode — never pretends SSO/RBAC is active
+            return
+        if not x_authority_key or not hmac.compare_digest(x_authority_key, expected):
+            raise HTTPException(
+                status_code=403,
+                detail="Authority access key required (set X-Authority-Key header).",
+            )
+
+    @router.get("/access-policy")
+    def get_access_policy() -> dict[str, object]:
+        enforced = _effective_api_key() is not None
+        return {
+            "auth_mode": "api_key_enforced" if enforced else "local_dev_open",
+            "rbac_enforced": enforced,
+            "privacy_grid": "~110 m rounded coordinates (no driver identity or raw video exposed)",
+            "note": (
+                "Authority mutating and export routes enforce X-Authority-Key."
+                if enforced
+                else "Set MARGA_AUTHORITY_API_KEY on backend to enforce authority API-key RBAC."
+            ),
+        }
 
     def _build_overview() -> dict[str, object]:
         hazards = [h for h in db.list_hazards(include_snapshot=False, limit=1000) if h.verification_status != "dismissed"]
@@ -447,6 +482,10 @@ def create_authority_router(
             ]
             if hasattr(nightguard_store, "build_summary"):
                 ng_summary_dict = nightguard_store.build_summary().model_dump()
+                # Round hotspot coordinates to ~110 m privacy grid for authority overview
+                for hs in ng_summary_dict.get("hotspots", []):
+                    hs["latitude"] = round(float(hs["latitude"]), 3)
+                    hs["longitude"] = round(float(hs["longitude"]), 3)
 
         segments = list(getattr(highway_store, "segments", [])) if highway_store is not None else []
         assessments = dict(getattr(highway_store, "assessments", {})) if highway_store is not None else {}
@@ -526,7 +565,7 @@ def create_authority_router(
     def get_authority_overview() -> dict[str, object]:
         return _build_overview()
 
-    @router.get("/report")
+    @router.get("/report", dependencies=[Depends(_require_authority_access)])
     def export_authority_report() -> dict[str, object]:
         overview = _build_overview()
         return {
@@ -549,7 +588,7 @@ def create_authority_router(
         hotspots, _, _ = sp_store.build_hotspots()
         return hotspots
 
-    @router.delete("/speed-events/{event_id}")
+    @router.delete("/speed-events/{event_id}", dependencies=[Depends(_require_authority_access)])
     def delete_speed_event(event_id: int) -> dict:
         if not sp_store.delete_event(event_id):
             raise HTTPException(status_code=404, detail="Speed-risk event not found.")
@@ -559,18 +598,18 @@ def create_authority_router(
     def list_actions(status: Optional[str] = Query(None)) -> list[AuthorityActionRecord]:
         return store.list(status=status)
 
-    @router.post("/actions", response_model=AuthorityActionRecord)
+    @router.post("/actions", response_model=AuthorityActionRecord, dependencies=[Depends(_require_authority_access)])
     def create_action(payload: AuthorityActionCreate) -> AuthorityActionRecord:
         return store.create(payload)
 
-    @router.patch("/actions/{action_id}", response_model=AuthorityActionRecord)
+    @router.patch("/actions/{action_id}", response_model=AuthorityActionRecord, dependencies=[Depends(_require_authority_access)])
     def update_action(action_id: int, payload: AuthorityActionUpdate) -> AuthorityActionRecord:
         updated = store.update(action_id, payload)
         if updated is None:
             raise HTTPException(status_code=404, detail="Authority action record not found.")
         return updated
 
-    @router.delete("/actions/{action_id}")
+    @router.delete("/actions/{action_id}", dependencies=[Depends(_require_authority_access)])
     def delete_action(action_id: int) -> dict:
         if not store.delete(action_id):
             raise HTTPException(status_code=404, detail="Authority action record not found.")

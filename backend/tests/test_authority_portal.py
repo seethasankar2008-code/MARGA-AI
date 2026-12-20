@@ -102,3 +102,45 @@ def test_driver_to_authority_end_to_end_overview_and_report(tmp_path: Path) -> N
     assert len(client.get("/api/authority/speed-events/hotspots").json()) == 1
     assert client.delete(f"/api/authority/speed-events/{sp_rec.id}").status_code == 200
     assert client.get("/api/authority/speed-events").json() == []
+
+
+def test_authority_rbac_enforces_api_key_when_configured(tmp_path: Path) -> None:
+    db = HazardDatabase(str(tmp_path / "rbac.db"))
+    app = FastAPI()
+    app.include_router(create_authority_router(hazard_db=db, authority_api_key="test-secret-key"))
+    client = TestClient(app)
+
+    policy = client.get("/api/authority/access-policy").json()
+    assert policy["auth_mode"] == "api_key_enforced"
+    assert policy["rbac_enforced"] is True
+
+    # Missing or wrong key blocked with HTTP 403
+    assert client.get("/api/authority/report").status_code == 403
+    assert client.post(
+        "/api/authority/actions",
+        json={
+            "title": "Blocked action",
+            "action_type": "road_markings",
+            "priority": "high",
+            "priority_reason": "Testing RBAC",
+            "evidence_summary": "Unit test",
+        },
+        headers={"X-Authority-Key": "wrong-key"},
+    ).status_code == 403
+
+    # Valid key succeeds
+    ok = client.post(
+        "/api/authority/actions",
+        json={
+            "title": "Authorized action",
+            "action_type": "road_markings",
+            "priority": "high",
+            "priority_reason": "Testing RBAC",
+            "evidence_summary": "Unit test",
+        },
+        headers={"X-Authority-Key": "test-secret-key"},
+    )
+    assert ok.status_code == 200
+    aid = ok.json()["id"]
+    assert client.get("/api/authority/report", headers={"X-Authority-Key": "test-secret-key"}).status_code == 200
+    assert client.delete(f"/api/authority/actions/{aid}", headers={"X-Authority-Key": "test-secret-key"}).status_code == 200
