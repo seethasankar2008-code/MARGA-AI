@@ -1,139 +1,384 @@
-# SIGHTLINE — Predictive Road Safety & Dynamic Speed-Risk Intelligence
+# MARGA AI
+### The road doesn't need another warning. It needs intelligence before the danger.
 
-**Road Safety Innovation Challenge 2027 · Theme 1: Safer Speeds on Rural Roads and Highways**
+**From road-scene understanding to proactive road-safety intelligence.**
 
-> **Core Principle:** A posted speed limit does not automatically mean that the same speed is safe under every road condition.
-
-SIGHTLINE is a genuine, camera-first engineering prototype that combines real computer vision, geometric road-corridor & visibility analysis, monocular pinhole sight-distance estimation, transparent SI-unit stopping-distance physics, real browser GPS integration, cooldown-gated audio/visual warnings, and persistent Road Hazard Memory — with **zero fabricated detections, zero fake speeds, and zero invented accuracy claims**.
-
----
-
-## Project Structure
-
-```
-sightline/
-├── backend/
-│   ├── app/
-│   │   ├── main.py          # FastAPI REST + WebSocket server
-│   │   ├── detector.py      # Real Ultralytics YOLO inference wrapper
-│   │   ├── geometry.py      # OpenCV lane/corridor/curvature/visibility + pinhole sight distance
-│   │   ├── physics.py       # SI-unit stopping distance & curve lateral-accel risk engine
-│   │   ├── warnings.py      # Cooldown-gated warning engine
-│   │   ├── database.py      # Persistent SQLite Road Hazard Memory + infrastructure recommendations
-│   │   └── schemas.py       # Typed Pydantic v2 contracts
-│   ├── eval/
-│   │   ├── evaluate.py      # Reproducible Precision/Recall/F1/MAE benchmark script
-│   │   └── README.md        # Label schema & public dataset credits
-│   ├── tests/               # Pytest unit tests for physics, geometry, refusal & DB deduplication
-│   └── requirements.txt
-├── frontend/
-│   ├── src/
-│   │   ├── App.tsx
-│   │   ├── components/      # 6 views + native modal dialog + RiskBadge
-│   │   ├── hooks/           # useGeolocation (real watchPosition + jitter-gated speed)
-│   │   └── lib/             # api.ts, audio.ts, physics.ts, edgeDetector.ts (TF.js COCO-SSD)
-│   └── package.json
-└── docs/
-    └── ARCHITECTURE.md      # Full architecture, model selection & prior-art review
-```
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Explore%20MARGA%20AI-8A63D2?style=for-the-badge)](https://marga-ai-eight.vercel.app/)
+[![GitHub](https://img.shields.io/badge/GitHub-Source%20Code-181717?style=for-the-badge&logo=github)](https://github.com/seethasankar2008-code/MARGA-AI)
 
 ---
 
-## Quick Start (Local Reproducible Setup)
+## 01 — THE QUESTION WE SHOULD BE ASKING
 
-### 1. Start the Python AI Backend (FastAPI + YOLO + OpenCV)
+Imagine a vehicle approaching a sharp curve.
+
+The road has a speed limit. The driver is following it. But visibility is limited, the road geometry is changing, and the stopping distance may be greater than expected.
+
+**Is the posted speed limit still safe?**
+
+Most conventional road-safety systems focus on what has already happened or rely on fixed warnings.
+
+But road conditions are never fixed.
+
+MARGA AI explores a different approach: understanding the road environment, evaluating changing risk conditions, and communicating meaningful safety intelligence before a potential danger becomes an incident.
+
+> **A road can be legally driven at a particular speed and still be unsafe at that speed.**
+
+---
+
+## 02 — WHAT IS MARGA AI?
+
+MARGA AI is a camera-first, AI-assisted road-safety intelligence platform designed to move beyond isolated hazard detection.
+
+Built around the SIGHTLINE road-intelligence engine, it combines computer vision, road geometry analysis, visibility estimation, speed-risk assessment and persistent hazard information.
+
+Rather than simply asking:
+
+*What objects are visible on the road?*
+
+MARGA AI explores deeper questions:
+
+- What is happening on this road segment?
+- How might the road geometry influence safe speed?
+- Is the available visibility sufficient for the current conditions?
+- What factors are contributing to the identified risk?
+- What information can help road authorities make better infrastructure decisions?
+
+**The goal is not merely to detect danger. It is to make road risk more understandable, measurable and actionable.**
+
+---
+
+## 03 — TWO PERSPECTIVES. ONE SAFER ROAD.
+
+MARGA AI connects two important perspectives of road safety.
+
+### A. DRIVER DASHBOARD — Intelligence on the Move
+
+The driver interface focuses on understanding the immediate driving environment.
+
+**Key capabilities:**
+
+- Live Road-Scene Monitoring — Processes camera input to identify supported road-scene objects.
+- Road Intelligence — Examines road-corridor geometry, curvature and visibility indicators.
+- Dynamic Speed-Risk Analysis — Uses speed, stopping-distance physics and available road-condition indicators to assess risk.
+- Hazard Memory — Displays previously recorded hazard observations associated with geographical locations.
+- Driver Alerts — Provides visual and audio warnings based on configured warning conditions.
+
+### B. AUTHORITY DASHBOARD — Intelligence Beyond Individual Vehicles
+
+A road-safety problem is not always isolated to one vehicle.
+
+Sometimes, the same geographical road segment repeatedly presents risks.
+
+The authority interface is designed to help examine road-safety patterns at a broader level.
+
+**Key capabilities:**
+
+- Risk Overview — Summarises available road-risk information.
+- Geographic Risk Mapping — Visualises recorded observations across road locations.
+- Segment-Level Intelligence — Organises road observations around individual geographical segments.
+- Risk Trends — Helps examine changes in recorded risk information.
+- Hazard Clusters — Highlights geographical concentrations of recorded observations.
+- Action Centre — Presents information that can support infrastructure-related decisions.
+- NIGHTGUARD — Dedicated night-time visibility and glare-related safety intelligence.
+
+**The distinction:** The driver needs immediate awareness. Authorities need information that can support long-term road-safety improvements.
+
+---
+
+## 04 — WHAT HAPPENS BEHIND THE SCREEN?
+
+MARGA AI brings multiple engineering components together.
+
+| Intelligence layer | What it contributes |
+|---|---|
+| Computer Vision | Supported object detection from camera input |
+| Road Geometry | Lane/corridor and curvature-related analysis |
+| Visibility Analysis | Camera-based sight-distance estimation |
+| Speed-Risk Engine | Stopping-distance and curve-related physics |
+| Geolocation | Browser GPS-based location and speed information |
+| Hazard Memory | Persistent storage of recorded road observations |
+| Warning Engine | Condition-based visual and audio alerts |
+
+### The intelligence pipeline
+
+```text
+CAMERA / ROAD INPUT
+        |
+        v
+OBJECT DETECTION
+        |
+        v
+ROAD GEOMETRY & VISIBILITY
+        |
+        v
+SPEED-RISK ASSESSMENT
+        |
+        v
+EXPLAINABLE RISK INDICATORS
+        |
+        +----------------------+
+        |                      |
+        v                      v
+ DRIVER DASHBOARD       AUTHORITY DASHBOARD
+        |                      |
+        v                      v
+ DRIVER ALERTS          ROAD-SAFETY INSIGHTS
+```
+
+Each layer contributes a different piece of information. The platform should not treat every estimated value as a directly measured fact.
+
+---
+
+## 05 — THE ENGINEERING THAT MAKES IT DIFFERENT
+
+### 01. Segment-Level Intelligence
+
+Moves beyond viewing road hazards as disconnected events by associating recorded observations with geographical road segments.
+
+### 02. Explainable Risk Assessment
+
+Instead of presenting an unexplained AI-generated risk score, the platform exposes contributing indicators such as speed, visibility and road geometry.
+
+### 03. Physics-Based Speed-Risk Analysis
+
+Uses stopping-distance calculations and curve-related lateral acceleration principles to examine whether driving speed is appropriate for the available inputs.
+
+### 04. Road Hazard Memory
+
+Retains recorded observations so that road-safety information can be examined beyond a single camera session.
+
+### 05. Night-Time Safety Intelligence
+
+NIGHTGUARD explores visibility and glare-related road-safety conditions, extending the system's focus beyond ordinary daytime road scenes.
+
+### 06. Honest AI Outputs
+
+Separates model detections, geometric estimates, calculated values and information that cannot reliably be determined from the available input.
+
+**Because a convincing dashboard is not the same as a trustworthy safety system.**
+
+---
+
+## 06 — TECHNOLOGY STACK
+
+| Layer | Technologies |
+|---|---|
+| Frontend | React, TypeScript, Vite |
+| UI & Visualization | Web-based dashboards, Leaflet, OpenStreetMap |
+| Backend | Python, FastAPI |
+| Computer Vision | OpenCV |
+| Object Detection | YOLOX / Ultralytics YOLO |
+| Browser ML | TensorFlow.js, COCO-SSD |
+| Numerical Computing | NumPy |
+| Data Validation | Pydantic |
+| Storage | SQLite |
+| Communication | REST API, WebSocket |
+| Geolocation | Browser Geolocation API |
+
+### Engineering foundations
+
+- Modular frontend and backend architecture.
+- Camera-based inference pathways.
+- Physics calculations using SI units.
+- Persistent road-observation storage.
+- Explicit handling of unavailable or uncalibrated measurements.
+
+---
+
+## 07 — DATA INTEGRITY IS NOT OPTIONAL
+
+Road-safety intelligence must be honest about what it knows.
+
+MARGA AI follows an important engineering principle:
+
+**Never manufacture certainty where the system has insufficient evidence.**
+
+The system distinguishes between:
+
+- **Detected:** Outputs produced by supported machine-learning models.
+- **Estimated:** Values derived from camera geometry or available calibration.
+- **Calculated:** Values obtained through mathematical and physics-based models.
+- **Unavailable:** Information that cannot reliably be established from the available inputs.
+
+Examples:
+
+- Without GPS information, vehicle speed should not be presented as a real GPS measurement.
+- Without camera calibration, unsupported physical distance values should not be displayed as measured distances.
+- An empty hazard map should remain empty until observations are recorded.
+- Model performance metrics should come from actual evaluation runs, not assumed accuracy percentages.
+
+**Trust is a technical requirement, not a design feature.**
+
+---
+
+## 08 — RESEARCH & EVALUATION
+
+The project references established computer-vision and road-scene datasets for evaluation and research.
+
+| Dataset | Research relevance |
+|---|---|
+| BDD100K | Diverse driving-scene understanding |
+| KITTI | Autonomous-driving and perception research |
+| TuSimple | Lane-detection research |
+| IDD | Diverse Indian road-scene conditions |
+
+These datasets provide research references for evaluating relevant components. Their mention does not imply that all models have been trained on them.
+
+No dataset reference should be interpreted as proof of deployment-level performance.
+
+---
+
+## 09 — GETTING STARTED
+
+Want to explore the engineering behind MARGA AI?
+
+### Prerequisites
+
+- Python 3.10+
+- Node.js and npm
+- Git
+
+### Clone the repository
+
+```bash
+git clone https://github.com/seethasankar2008-code/MARGA-AI.git
+
+cd MARGA-AI
+```
+
+### Start the backend
 
 ```bash
 cd backend
+
 python -m pip install -r requirements.txt
-# Optional: configure model weights (default: yolov8n.pt, auto-downloaded on first run)
-# set SIGHTLINE_YOLO_MODEL=yolo11n.pt
+
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload
 ```
 
-Verify backend health: `http://127.0.0.1:8001/api/health`
+Backend health check:
 
-Interactive API docs: `http://127.0.0.1:8001/docs`
+`http://127.0.0.1:8001/api/health`
 
-### 2. Start the React + Vite Frontend
+API documentation:
+
+`http://127.0.0.1:8001/docs`
+
+### Start the frontend
+
+Open another terminal:
 
 ```bash
 cd frontend
+
 npm install
+
 npm run dev
 ```
 
-Open `http://localhost:5173` (Vite proxies `/api` and `/ws` directly to `http://127.0.0.1:8001`).
+Open:
 
-> **Note:** On HTTPS deployments (e.g., Vercel frontend without a Python server running), SIGHTLINE lets you explicitly select **In-Browser TF.js COCO-SSD (real weights)** so genuine live camera ML inference still works in the browser.
+`http://localhost:5173`
 
-### 3. Run Backend Tests
+### Run backend tests
 
 ```bash
 cd backend
+
 python -m pytest -v
 ```
 
-### 4. Type-check & Build Frontend
+### Build and type-check frontend
 
 ```bash
 cd frontend
+
 npm run typecheck
+
 npm run build
 ```
 
 ---
 
-## Deployment Architecture
+## 10 — PROJECT STRUCTURE
 
-- **Frontend (Static / Vercel):** Deploy `frontend/` with build command `npm run build` and output `dist`. Set `VITE_API_BASE_URL=https://<your-python-backend>` when connected to a hosted Python API.
-- **Backend (Python Host — Render / Railway / Fly.io / Cloud VM):** Run `uvicorn app.main:app --host 0.0.0.0 --port $PORT` with persistent volume storage for `SIGHTLINE_DB_PATH` (or swap to PostgreSQL/Supabase in production).
-- **HTTPS Requirement:** Browsers enforce HTTPS (or `localhost`) for `navigator.mediaDevices.getUserMedia()` and `navigator.geolocation.watchPosition()`.
-
----
-
-## Data Authenticity Guarantees
-
-1. **No fake detections:** Bounding boxes come strictly from Ultralytics YOLO (`yolov8n.pt`) or TF.js COCO-SSD (`lite_mobilenet_v2`) weights.
-2. **No fake distances:** Setting camera calibration to `Uncalibrated` suppresses all distance numbers and displays `"Distance unavailable"`.
-3. **No fake speed or GPS:** Missing GPS displays `"Vehicle speed unavailable"`. Manual speed entry is strictly labelled as a bench-testing input.
-4. **Honest epistemic separation:** Every output separates Tier A (ML-detected), Tier B (geometric CV), Tier C (estimated depth/visibility), and Tier D (undeterminable — e.g. pavement friction, potholes, blind-curve occlusions).
-5. **No fake map markers:** The hazard map starts empty until real observations are saved via GPS.
-6. **No invented accuracy claims:** Metrics reflect only real processed frames or an executed `backend/eval/evaluate.py` run.
-
----
-
-## Credits & Acknowledgements
-
-- **Ultralytics YOLO** (`yolov8n.pt` / `yolo11n.pt`) — AGPL-3.0
-- **TensorFlow.js & COCO-SSD** (`lite_mobilenet_v2`) — Apache-2.0
-- **OpenCV, FastAPI, Pydantic, NumPy**
-- **Leaflet & OpenStreetMap** (`© OpenStreetMap contributors`)
-- **Evaluation Datasets Referenced:** BDD100K, KITTI, TuSimple, IDD (IIIT Hyderabad)
-
----
-
-## Pretrained Object-Detection Model (Milestone 1)
-
-| Engine | Model Weights | Source | License | Notes |
-|---|---|---|---|---|
-| **Backend Default (Active)** | `object_detection_yolox_2022nov.onnx` (34.2 MB, SHA-256: `C5C2D13E59AE883E6AF3B45DAEA64AF4833A4951C92D116EC270D9DDBE998063`) | [opencv/opencv_zoo](https://huggingface.co/opencv/opencv_zoo) (`models/object_detection_yolox/`, Megvii YOLOX-S COCO pretrained) | **Apache-2.0** | Runs natively via `cv2.dnn.readNetFromONNX()` with zero PyTorch DLL dependency; ~282 ms CPU (~3.5 FPS) |
-| **Backend Optional** | `yolov8n.pt` / `yolo11n.pt` (`SIGHTLINE_DETECTOR_BACKEND=ultralytics`) | Ultralytics | AGPL-3.0 | For Linux/Docker/GPU hosts with PyTorch |
-| **Browser Edge Fallback** | `coco-ssd` (`lite_mobilenet_v2`) | TensorFlow.js | Apache-2.0 | Genuine client-side inference when backend is offline |
-
-> **Dataset References:** External evaluation supports labelled frames derived from **BDD100K** (`https://github.com/bdd100k/bdd100k.git`), **KITTI Raw Data** (10 Hz synced/rectified color stereo, GPS/IMU, calibration, 3D tracklets; [Geiger et al., IJRR 2013](https://www.cvlibs.net/publications/Geiger2013IJRR.pdf)), **TuSimple**, and **IDD**. No model training is performed in Milestone 1.
+```text
+MARGA-AI/
+│
+├── backend/
+│   ├── app/
+│   │   ├── main.py
+│   │   ├── detector.py
+│   │   ├── geometry.py
+│   │   ├── physics.py
+│   │   ├── warnings.py
+│   │   ├── database.py
+│   │   └── schemas.py
+│   │
+│   ├── eval/
+│   ├── tests/
+│   └── requirements.txt
+│
+├── frontend/
+│   ├── src/
+│   │   ├── components/
+│   │   ├── hooks/
+│   │   ├── lib/
+│   │   └── App.tsx
+│   │
+│   └── package.json
+│
+├── docs/
+│   └── ARCHITECTURE.md
+│
+├── netlify.toml
+├── render.yaml
+└── README.md
+```
 
 ---
 
-## Troubleshooting & Host Environment Notes
+## 11 — SEE THE SYSTEM IN ACTION
 
-- **Windows Application Control / WDAC blocking native binaries:** On locked-down Windows machines, `torch`'s `_C.pyd` or Rollup's native `.node` addon may be blocked by policy.
-  - **Frontend:** `frontend/package.json` includes an official `"overrides": { "rollup": "npm:@rollup/wasm-node@^4.24.0" }` entry so `npm run build` works without native Rollup addons.
-  - **Backend ML vs Browser Edge:** If the Python backend reports `model_loaded: false` because PyTorch's native DLL is blocked on the host, SIGHTLINE surfaces the exact error honestly and never fabricates detections. You can switch the UI dropdown to **In-Browser TF.js COCO-SSD (real weights)** to run genuine ML object detection directly in the browser via pure JS/WebGL/WASM. On Linux/Docker/cloud GPU/standard dev machines, `ultralytics` + `yolov8n.pt` loads and runs server-side automatically.
-- **No `pip.exe` wrapper permission:** Run `python -m pip ...` instead of bare `pip`.
+**Explore the live application:**
+
+https://marga-ai-eight.vercel.app/
+
+**Explore the source code:**
+
+https://github.com/seethasankar2008-code/MARGA-AI
 
 ---
 
-## Disclaimer
+## 12 — BUILT FOR A BIGGER PURPOSE
 
-SIGHTLINE is an open research prototype created for the Road Safety Innovation Challenge 2027. It is **not** a road-certified ADAS or autonomous braking system, cannot detect hazards occluded behind curves or crests, and does not guarantee accident prevention.
+MARGA AI is developed in the context of the **Road Safety Innovation Challenge 2027 — Theme 1: Safer Speeds on Rural Roads and Highways.**
+
+The project explores how computer vision, road geometry, physics-based calculations and geographical intelligence can contribute to a more informed approach to road safety.
+
+It is an engineering prototype, not a certified Advanced Driver Assistance System (ADAS), autonomous braking system or guarantee of accident prevention. Its estimates depend on available inputs, calibration and environmental conditions.
+
+---
+
+## 13 — THE IDEA THAT DRIVES US
+
+A road-safety system should do more than tell us what went wrong.
+
+It should help us understand what makes a road risky, where that risk is repeatedly observed, and what information could help prevent the next incident.
+
+We are exploring a future where road intelligence is not limited to the vehicle, the camera or the dashboard.
+
+**It becomes part of how we understand and improve the road itself.**
+
+---
+
+<p align="center">
+
+### MARGA AI
+
+**SEE THE ROAD. UNDERSTAND THE RISK. MOVE TOWARDS PREVENTION.**
+
+*Engineering intelligence for safer roads.*
+
+</p>
